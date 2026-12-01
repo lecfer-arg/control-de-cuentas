@@ -395,7 +395,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V51</span>
+  <span class="version-badge">V52</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -922,6 +922,12 @@
       };
     }
 
+    if (recs.length === 0 && esLib && saldoTotal <= 0) {
+      // Viaje liberado con LIB y saldo 0: no debe nada, no es "sin pagos".
+      obsParts.push('Con beneficios — saldo 0');
+      if (chequear) obsParts.push('CHEQUEAR COMPROBANTES');
+      return base('DEUDA SALDADA', obsParts.join(' | '), { fechaDin: ultimaDinFecha, tpa, dineroFavor, cuota: cuotaDef, cau: cauMonto, montoDin: dinMonto, facActivo: tieneFacActivo, pagado: totalPagadoActivo });
+    }
     if (recs.length === 0) {
       obsParts.push('MOVER A PAGOS ON LINE');
       if (chequear) obsParts.push('CHEQUEAR COMPROBANTES');
@@ -1776,7 +1782,7 @@
         // Los que NO tienen CAU en el viaje actual (columna con ✗) van arriba para verse
         // y corregirse; al cargar el CAU vuelven a su lugar habitual. Orden estable.
         // También arriba: los que no tienen ningún pago y los que están sin grupo.
-        const aCorregir = r => !((r.cauMonto || 0) > 0) || r.estado === 'SIN PAGOS' || !((r.totalPagadoActivo || 0) > 0) || r.destino === 'Sin grupo';
+        const aCorregir = r => !((r.cauMonto || 0) > 0) || (!r.esLib && (r.estado === 'SIN PAGOS' || !((r.totalPagadoActivo || 0) > 0))) || r.destino === 'Sin grupo';
         const sinCau = activosCorrectos.filter(aCorregir);
         const conCau = activosCorrectos.filter(r => !aCorregir(r));
         activosCorrectos = sinCau.concat(conCau);
@@ -1838,6 +1844,7 @@
           const tr = el('tr');
           let obsSimple = '';
           if (r.estado === 'GANADOR SORTEO') obsSimple = 'Ganador de Sorteo';
+          else if (r.esLib && r.estado === 'DEUDA SALDADA') obsSimple = 'Con beneficios — saldo 0';
           else if (r.estado === 'SIN PAGOS') obsSimple = 'Cliente sin pagos';
           else if (r.estado === 'DEUDA SALDADA') obsSimple = 'Deuda saldada';
           tr.innerHTML = `<td>${r.codGru}</td><td>${r.colegio || '—'}</td><td>${r.destino || '—'}</td><td><a class="cli-link" data-cod="${r.cod}">${r.cod}</a></td><td><a class="cli-link" data-cod="${r.cod}">${r.nombre}</a></td>
