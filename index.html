@@ -395,7 +395,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V52</span>
+  <span class="version-badge">V53</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1720,11 +1720,13 @@
             v.diffs.forEach(d => {
               const tr = el('tr');
               const badgeCls = d.diff >= 0 ? 'diff-pos' : 'diff-neg';
-              tr.innerHTML = `<td>${d.cod}</td><td>${d.nombre}</td><td>${d.grupo}</td>
+              tr.innerHTML = `<td><a class="cli-link">${d.cod}</a></td><td><a class="cli-link">${d.nombre}</a></td><td>${d.grupo}</td>
                 <td class="num">${fmtNum(d.refV, data.moneda)}</td>
                 <td class="num">${fmtNum(d.calcV, data.moneda)}</td>
                 <td class="num"><span class="badge ${badgeCls}">${d.diff >= 0 ? '+' : ''}${fmtNum(d.diff, data.moneda)}</span></td>
                 <td style="text-align:center;">${d.tieneFac ? 'Sí' : '—'}</td>`;
+              const rCli = data.results.find(x => String(x.cod) === String(d.cod)) || { cod: d.cod, nombre: d.nombre, codGru: d.grupo };
+              tr.querySelectorAll('.cli-link').forEach(a => a.addEventListener('click', () => abrirDetalleCliente(rCli, data, n)));
               tbody.appendChild(tr);
             });
             table.appendChild(tbody);
@@ -1752,9 +1754,10 @@
         bajas.forEach(r => {
           const pend = (r.totalPorAbonar || 0) - (r.totalPagadoActivo || 0);
           const tr = el('tr');
-          tr.innerHTML = `<td>${r.cod}</td><td>${r.nombre}</td><td>${r.codGru}</td>
+          tr.innerHTML = `<td><a class="cli-link">${r.cod}</a></td><td><a class="cli-link">${r.nombre}</a></td><td>${r.codGru}</td>
             <td class="num">${fmtNum(pend, data.moneda)}</td>
             <td>${r.bajaDesde}</td>`;
+          tr.querySelectorAll('.cli-link').forEach(a => a.addEventListener('click', () => abrirDetalleCliente(r, data, n)));
           tbodyBaja.appendChild(tr);
         });
         tableBaja.appendChild(tbodyBaja);
