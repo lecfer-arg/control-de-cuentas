@@ -395,7 +395,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V53</span>
+  <span class="version-badge">V54</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1146,6 +1146,20 @@
       .map(r => ({ COD_GRU: r[0], NOMBRE_GRU: r[1], CONDICION: r[2], EXCEPCIONES: r[3] }));
   }
 
+  // Un mismo comprobante (cliente + tipo + N° + fecha + importes) no puede estar dos veces en la cuenta:
+  // si la planilla lo trae repetido, se ignora la copia para no duplicar deuda ni pagos.
+  function quitarDuplicados(rows) {
+    const vistos = new Set(), dup = new Map(), out = [];
+    rows.forEach(r => {
+      const nc = String(r.N_COMP == null ? '' : r.N_COMP).trim();
+      if (!nc) { out.push(r); return; }
+      const k = [r.COD_CLI, r.T_COMP, nc, r.FECHA_EMIS && r.FECHA_EMIS.getTime(), r.DEBE, r.HABER].join('|');
+      if (vistos.has(k)) { const c = String(r.COD_CLI).trim(); dup.set(c, { nombre: r.RAZON_SOC, n: ((dup.get(c) || {}).n || 0) + 1 }); return; }
+      vistos.add(k); out.push(r);
+    });
+    return { rows: out, duplicados: [...dup.entries()].map(([cod, v]) => ({ cod, nombre: v.nombre, n: v.n })) };
+  }
+
   function cuentasRowsFromAOA(aoa) {
     if (!aoa || aoa.length < 2) return [];
     const headers = aoa[0].map(h => String(h || '').trim());
@@ -1314,8 +1328,8 @@
       const allValues = await gsFetchValuesBatch(spreadsheetId, allTitles);
 
       state.cuentasSheets = cuentasTitles.map(name => {
-        const rows = cuentasRowsFromAOA(allValues[name] || []);
-        return { name, rows, checked: rows.length > 0 };
+        const { rows, duplicados } = quitarDuplicados(cuentasRowsFromAOA(allValues[name] || []));
+        return { name, rows, duplicados, checked: rows.length > 0 };
       });
 
       // Emparejar cada pestaña "SL ..." con su pestaña de cuentas por año + tipo de moneda
@@ -1509,7 +1523,7 @@
           // Comprobantes por cliente (en el orden de la planilla) para el detalle de cuenta
           const rowsByCli = {};
           (s.rows || []).forEach(row => { const k = String(row.COD_CLI).trim(); (rowsByCli[k] = rowsByCli[k] || []).push(row); });
-          results[s.name] = { results: res, counts, validation, moneda, recibosMes, rowsByCli };
+          results[s.name] = { results: res, counts, validation, moneda, recibosMes, rowsByCli, duplicados: s.duplicados || [] };
         });
 
         state.results = results;
@@ -1626,6 +1640,16 @@
       const data = state.results[n];
       const panel = el('div', 'results-panel' + (n === state.activeTab ? ' active' : ''));
       panel.style.cssText = 'background:var(--paper-raised); border:1px solid var(--paper-line); border-top:none; border-radius:0 0 3px 3px; padding:22px; box-shadow: var(--shadow);';
+
+      if (data.duplicados && data.duplicados.length) {
+        const dw = el('div', 'empty-note');
+        dw.style.cssText = 'background:#FFF4E0; border:1px solid #E0B66B; color:#7A3E00; padding:10px 14px; margin-bottom:14px; border-radius:3px; font-size:13px;';
+        const tot = data.duplicados.reduce((a, d) => a + d.n, 0);
+        dw.innerHTML = `⚠ La planilla de esta pestaña tiene <b>${tot} comprobante(s) repetido(s)</b> en ${data.duplicados.length} cliente(s). Se ignoraron las copias para no duplicar saldos; conviene corregirlo en la planilla. Clientes: `
+          + data.duplicados.slice(0, 15).map(d => `${d.cod} ${String(d.nombre || '').replace(/</g, '&lt;')} (${d.n})`).join(' · ')
+          + (data.duplicados.length > 15 ? ` · y ${data.duplicados.length - 15} más` : '');
+        panel.appendChild(dw);
+      }
 
       // counts
       const cg = el('div', 'counts-grid');
