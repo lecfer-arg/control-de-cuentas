@@ -395,7 +395,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V55</span>
+  <span class="version-badge">V57</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1080,6 +1080,7 @@
     results: {}, // sheetName -> {results, counts, validation}
     gruposNoReconocidos: [], // [{codGru, nombre, code}]
     provinciaActual: '',
+    dniPorCliente: new Map(), // código de cliente -> nro. de documento (pestaña "CL + DNI + GRUPO" de Condiciones)
     activeTab: null,
   };
 
@@ -1356,6 +1357,30 @@
 
   const PROVINCIAS = ['TUCUMAN', 'SALTA', 'JUJUY', 'CATAMARCA'];
 
+  // Lee la pestaña "CL + DNI + GRUPO" del archivo de Condiciones: código de cliente -> nro. de documento.
+  async function leerDnis() {
+    const titles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
+    const t = titles.find(x => /DNI/i.test(x) && /CL/i.test(x));
+    if (!t) throw new Error('no se encontró la pestaña "CL + DNI + GRUPO" en Condiciones');
+    const vals = (await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [t]))[t] || [];
+    if (!vals.length) return new Map();
+    const hdr = vals[0].map(h => String(h || '').trim().toUpperCase());
+    let iCod = hdr.findIndex(h => /^C[OÓ]DIGO/.test(h)); if (iCod < 0) iCod = 0;
+    let iDoc = hdr.findIndex(h => /DOCUMENTO|DNI/.test(h)); if (iDoc < 0) iDoc = 1;
+    const m = new Map();
+    vals.slice(1).forEach(row => {
+      const cod = row[iCod], doc = row[iDoc];
+      if (cod === undefined || cod === null || String(cod).trim() === '') return;
+      const d = String(doc == null ? '' : doc).trim();
+      if (d) m.set(String(cod).trim(), d);
+    });
+    return m;
+  }
+  async function cargarDnisEnEstado() {
+    try { state.dniPorCliente = await leerDnis(); return `${state.dniPorCliente.size} DNI cargados`; }
+    catch (err) { state.dniPorCliente = new Map(); return `⚠ sin DNI (${err.message})`; }
+  }
+
   async function cargarDatosDeProvincia(provincia) {
     $('btn-actualizar').disabled = true;
     $('btn-analizar').disabled = true;
@@ -1377,9 +1402,10 @@
         state.cuentasSheets = snaps.flatMap(sn => sn.cuentasSheets);
         state.saldosPorHoja = {};
         const nC = snaps.reduce((a, sn) => a + sn.nCuentas, 0), nS = snaps.reduce((a, sn) => a + sn.nSaldos, 0);
+        const msgDni = await cargarDnisEnEstado();
         setCargaEstado(fallas.length
           ? `⚠ TODAS incompleto — no se pudo cargar: ${fallas.join(' | ')}`
-          : `✓ TODAS actualizado — ${snaps.length} provincias, ${nC} pestaña(s) de cuentas, ${nS} con saldos para validar.`, fallas.length ? 'error' : 'ok');
+          : `✓ TODAS actualizado — ${snaps.length} provincias, ${nC} pestaña(s) de cuentas, ${nS} con saldos para validar, ${msgDni}.`, (fallas.length || msgDni.startsWith('⚠')) ? 'error' : 'ok');
         if (state.cuentasSheets.some(x => x.checked) && state.provinciaActual === 'TODAS') runAnalysis();
         return;
       }
@@ -1390,7 +1416,8 @@
       state.condFileRaw = snap.condRaw;
       state.cuentasSheets = snap.cuentasSheets;
       state.saldosPorHoja = snap.saldosPorHoja;
-      setCargaEstado(`✓ ${provincia} actualizado — ${snap.nCuentas} pestaña(s) de cuentas, ${snap.nSaldos} con saldos para validar, ${state.condFileRaw.length} grupos en condiciones.`, 'ok');
+      const msgDni = await cargarDnisEnEstado();
+      setCargaEstado(`✓ ${provincia} actualizado — ${snap.nCuentas} pestaña(s) de cuentas, ${snap.nSaldos} con saldos para validar, ${state.condFileRaw.length} grupos en condiciones, ${msgDni}.`, msgDni.startsWith('⚠') ? 'error' : 'ok');
       // Análisis automático al cargar/actualizar la provincia (ya no hay botón "Analizar cuentas")
       if (state.cuentasSheets.some(s => s.checked) && state.provinciaActual === provincia) runAnalysis();
     } catch (err) {
@@ -2057,6 +2084,7 @@
       <div class="det-head">
         <button class="det-close" type="button" aria-label="Cerrar">✕</button>
         <h2>${esc(r.nombre)}</h2>
+        <div style="font-size:15px; margin:2px 0 4px;"><b>DNI:</b> <span style="font-family:'IBM Plex Mono',monospace; font-weight:700; letter-spacing:.02em;">${esc(state.dniPorCliente.get(String(r.cod).trim()) || 'no registrado')}</span></div>
         <div style="font-size:13px; color:#555;">Cliente ${esc(r.cod)} · Grupo ${esc(r.codGru)}${r.nombreGru ? ' — ' + esc(r.nombreGru) : ''}</div>
         <div class="det-chips">
           ${hayProv() && r.provincia ? `<span class="det-chip"><b>Provincia:</b> ${esc(nomProv(r.provincia))}</span>` : ''}
@@ -2273,68 +2301,48 @@
   });
 
 
-  // ---------- BAJAR JSON: clientes de todas las provincias ----------
-  // Formato: { "<nro de documento>": { "codigo": "<código de cliente>", "desc": "<grupo empresario>" } }
-  // El número de documento se toma de una columna de las pestañas de cuentas (NRO_DOC / DNI / DOCUMENTO...).
-  // Si todavía no existe esa columna, el cliente se exporta con la clave "SIN_DNI_<código>".
+  // ---------- BAJAR JSON: clientes (pestaña "CL + DNI + GRUPO" de Condiciones) ----------
+  // Formato: { "<nro de documento>": { "codigo": "<código de cliente>", "desc": "<descripción de grupo empresario>" } }
+  // Se arma directamente con las 3 columnas de la pestaña: Código, Nro. de documento, Descripción de grupo empresario.
   async function generarClientesJson() {
     const btn = $('btn-bajar-json');
     const original = btn.innerHTML;
     btn.disabled = true;
-    const provs = ['TUCUMAN', 'SALTA', 'JUJUY', 'CATAMARCA'];
-    const reDoc = /^(NRO_?DOC\w*|N_?DOC\w*|NUM_?DOC\w*|DNI|DOCUMENTO|NRO_?DNI|CUIT|CUIL)$/i;
-    const clientes = new Map(); // código -> { codigo, desc, dni }
-    const fallas = [];
-    let hayColDoc = false;
-    for (let i = 0; i < provs.length; i++) {
-      const prov = provs[i];
-      btn.innerHTML = `<span class="spinner"></span> ${prov} (${i + 1}/${provs.length})…`;
-      try {
-        const all = await gsFetchSheetTitles(GS_SHEET_IDS[prov]);
-        const cuentas = all.filter(t => !/^SL\s/i.test(t.trim())).sort();
-        const values = await gsFetchValuesBatch(GS_SHEET_IDS[prov], cuentas);
-        cuentas.forEach(name => {
-          const aoa = values[name] || [];
-          if (aoa.length < 2) return;
-          const hdr = aoa[0].map(h => String(h || '').trim().toUpperCase().replace(/[\s.]+/g, '_'));
-          const iCli = hdr.indexOf('COD_CLI'), iNom = hdr.indexOf('NOMBRE_GRU');
-          const iDoc = hdr.findIndex(h => reDoc.test(h));
-          if (iCli < 0 || iNom < 0) return;
-          if (iDoc >= 0) hayColDoc = true;
-          aoa.slice(1).forEach(row => {
-            const cod = row[iCli];
-            if (cod === undefined || cod === null || String(cod).trim() === '') return;
-            const k = String(cod).trim();
-            const prev = clientes.get(k) || {};
-            const dniRaw = iDoc >= 0 ? row[iDoc] : '';
-            const dni = String(dniRaw == null ? '' : dniRaw).replace(/\D/g, '');
-            const grupo = String(row[iNom] || '').trim();
-            // pestañas ordenadas por año: la última (más nueva) pisa el grupo
-            clientes.set(k, { codigo: k, desc: grupo || prev.desc || '', dni: dni || prev.dni || '' });
-          });
-        });
-      } catch (err) { fallas.push(`${prov}: ${err.message}`); }
+    btn.innerHTML = '<span class="spinner"></span> Generando…';
+    try {
+      const titles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
+      const t = titles.find(x => /DNI/i.test(x) && /CL/i.test(x));
+      if (!t) throw new Error('no se encontró la pestaña "CL + DNI + GRUPO" en Condiciones');
+      const vals = (await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [t]))[t] || [];
+      const hdr = (vals[0] || []).map(h => String(h || '').trim().toUpperCase());
+      let iCod = hdr.findIndex(h => /^C[OÓ]DIGO/.test(h)); if (iCod < 0) iCod = 0;
+      let iDoc = hdr.findIndex(h => /DOCUMENTO|DNI/.test(h)); if (iDoc < 0) iDoc = 1;
+      let iGru = hdr.findIndex(h => /GRUPO/.test(h)); if (iGru < 0) iGru = 2;
+      const out = {};
+      let sinDni = 0, repetidos = 0;
+      vals.slice(1).forEach(row => {
+        const cod = String(row[iCod] == null ? '' : row[iCod]).trim();
+        if (!cod) return;
+        const dni = String(row[iDoc] == null ? '' : row[iDoc]).replace(/\D/g, '');
+        if (!dni) { sinDni++; return; }
+        if (out[dni]) repetidos++;
+        out[dni] = { codigo: cod, desc: String(row[iGru] == null ? '' : row[iGru]).trim() };
+      });
+      const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'clientes.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      let msg = `✓ clientes.json descargado — ${Object.keys(out).length} clientes (pestaña "${t}").`;
+      if (sinDni) msg += ` ⚠ ${sinDni} cliente(s) sin número de documento no se incluyeron.`;
+      if (repetidos) msg += ` ⚠ ${repetidos} documento(s) repetido(s): quedó el último de cada uno.`;
+      setCargaEstado(msg, (sinDni || repetidos) ? 'error' : 'ok');
+    } catch (err) {
+      setCargaEstado(`⚠ No se pudo generar el JSON: ${err.message}`, 'error');
+    } finally {
+      btn.innerHTML = original; btn.disabled = false;
     }
-    const out = {};
-    let sinDni = 0;
-    [...clientes.values()].sort((a, b) => Number(a.codigo) - Number(b.codigo)).forEach(c => {
-      let key = c.dni;
-      if (!key) { sinDni++; key = `SIN_DNI_${c.codigo}`; }
-      out[key] = { codigo: c.codigo, desc: c.desc };
-    });
-    const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'clientes.json';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    btn.innerHTML = original; btn.disabled = false;
-    const total = Object.keys(out).length;
-    let msg = `✓ clientes.json descargado — ${total} clientes de ${provs.length - fallas.length} provincia(s).`;
-    if (!hayColDoc) msg += ' ⚠ Las planillas no tienen columna de documento todavía: todos los clientes salieron como SIN_DNI_<código>.';
-    else if (sinDni) msg += ` ⚠ ${sinDni} cliente(s) sin documento (clave SIN_DNI_<código>).`;
-    if (fallas.length) msg += ' ⚠ No se pudo leer: ' + fallas.join(' | ');
-    setCargaEstado(msg, (fallas.length || !hayColDoc || sinDni) ? 'error' : 'ok');
   }
   $('btn-bajar-json').addEventListener('click', generarClientesJson);
 
