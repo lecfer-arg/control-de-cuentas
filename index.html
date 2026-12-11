@@ -395,7 +395,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V54</span>
+  <span class="version-badge">V55</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -421,6 +421,7 @@
           <option value="SALTA">Salta</option>
           <option value="JUJUY">Jujuy</option>
           <option value="CATAMARCA">Catamarca</option>
+          <option value="TODAS">TODAS</option>
         </select>
         <div class="field-hint">Trae automáticamente las cuentas, saldos y condiciones desde Google Sheets.</div>
       </div>
@@ -1306,59 +1307,90 @@
     div.textContent = texto;
   }
 
+  // Lee de Google Sheets todo lo de UNA provincia (condiciones + cuentas + saldos).
+  async function leerProvincia(provincia) {
+    // Condiciones: solo la pestaña de esta provincia
+    const condTitles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
+    const condMatch = condTitles.find(t => t.toUpperCase() === provincia);
+    if (!condMatch) throw new Error(`No se encontró la pestaña "${provincia}" en el archivo de Condiciones.`);
+    const condValues = await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [condMatch]);
+    const condRaw = condRawFromAOA(condValues[condMatch] || []);
+
+    // Cuentas + saldos: todas las pestañas del archivo de esta provincia
+    const spreadsheetId = GS_SHEET_IDS[provincia];
+    const allTitles = await gsFetchSheetTitles(spreadsheetId);
+    const cuentasTitles = allTitles.filter(t => !/^SL\s/i.test(t.trim()));
+    const saldosTitles = allTitles.filter(t => /^SL\s/i.test(t.trim()));
+    const allValues = await gsFetchValuesBatch(spreadsheetId, allTitles);
+
+    const cuentasSheets = cuentasTitles.map(name => {
+      const { rows, duplicados } = quitarDuplicados(cuentasRowsFromAOA(allValues[name] || []));
+      return { name, rows, duplicados, checked: rows.length > 0 };
+    });
+
+    // Emparejar cada pestaña "SL ..." con su pestaña de cuentas por año + tipo de moneda
+    // (no por nombre exacto), ya que a veces una dice "USD" y la otra "DOLARES".
+    function añoYMonedaDe(titulo) {
+      const t = titulo.toUpperCase();
+      const año = (t.match(/\d{4}/) || [])[0] || null;
+      const esUsd = /USD|DOLAR/.test(t);
+      return { año, esUsd };
+    }
+    const saldosPorHoja = {};
+    saldosTitles.forEach(saldTitle => {
+      const sinPrefijo = saldTitle.replace(/^SL\s+/i, '').trim();
+      const infoSaldo = añoYMonedaDe(sinPrefijo);
+      // 1) intento de coincidencia exacta de nombre (caso más común)
+      let match = cuentasTitles.find(n => n === sinPrefijo);
+      // 2) si no coincide exacto, empareja por año + si es USD/DOLARES o no
+      if (!match) {
+        match = cuentasTitles.find(n => {
+          const infoCuenta = añoYMonedaDe(n);
+          return infoCuenta.año === infoSaldo.año && infoCuenta.esUsd === infoSaldo.esUsd;
+        });
+      }
+      if (match) saldosPorHoja[match] = saldosRowsFromAOA(allValues[saldTitle] || []);
+    });
+    return { provincia, condRaw, cuentasSheets, saldosPorHoja, nCuentas: cuentasTitles.length, nSaldos: Object.keys(saldosPorHoja).length };
+  }
+
+  const PROVINCIAS = ['TUCUMAN', 'SALTA', 'JUJUY', 'CATAMARCA'];
+
   async function cargarDatosDeProvincia(provincia) {
     $('btn-actualizar').disabled = true;
     $('btn-analizar').disabled = true;
-    setCargaEstado(`⟳ Cargando datos de ${provincia} desde Google Sheets...`, 'cargando');
+    const esTodasCarga = provincia === 'TODAS';
+    setCargaEstado(esTodasCarga ? '⟳ Cargando las 4 provincias desde Google Sheets...' : `⟳ Cargando datos de ${provincia} desde Google Sheets...`, 'cargando');
 
     try {
-      // Condiciones: solo la pestaña de esta provincia
-      const condTitles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
-      const condMatch = condTitles.find(t => t.toUpperCase() === provincia);
-      if (!condMatch) throw new Error(`No se encontró la pestaña "${provincia}" en el archivo de Condiciones.`);
-      const condValues = await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [condMatch]);
-      state.condFileProvincia = provincia;
-      state.condFileRaw = condRawFromAOA(condValues[condMatch] || []);
-
-      // Cuentas + saldos: todas las pestañas del archivo de esta provincia
-      const spreadsheetId = GS_SHEET_IDS[provincia];
-      const allTitles = await gsFetchSheetTitles(spreadsheetId);
-      const cuentasTitles = allTitles.filter(t => !/^SL\s/i.test(t.trim()));
-      const saldosTitles = allTitles.filter(t => /^SL\s/i.test(t.trim()));
-      const allValues = await gsFetchValuesBatch(spreadsheetId, allTitles);
-
-      state.cuentasSheets = cuentasTitles.map(name => {
-        const { rows, duplicados } = quitarDuplicados(cuentasRowsFromAOA(allValues[name] || []));
-        return { name, rows, duplicados, checked: rows.length > 0 };
-      });
-
-      // Emparejar cada pestaña "SL ..." con su pestaña de cuentas por año + tipo de moneda
-      // (no por nombre exacto), ya que a veces una dice "USD" y la otra "DOLARES".
-      function añoYMonedaDe(titulo) {
-        const t = titulo.toUpperCase();
-        const año = (t.match(/\d{4}/) || [])[0] || null;
-        const esUsd = /USD|DOLAR/.test(t);
-        return { año, esUsd };
-      }
-      state.saldosPorHoja = {};
-      saldosTitles.forEach(saldTitle => {
-        const sinPrefijo = saldTitle.replace(/^SL\s+/i, '').trim();
-        const infoSaldo = añoYMonedaDe(sinPrefijo);
-        // 1) intento de coincidencia exacta de nombre (caso más común)
-        let match = cuentasTitles.find(n => n === sinPrefijo);
-        // 2) si no coincide exacto, empareja por año + si es USD/DOLARES o no
-        if (!match) {
-          match = cuentasTitles.find(n => {
-            const infoCuenta = añoYMonedaDe(n);
-            return infoCuenta.año === infoSaldo.año && infoCuenta.esUsd === infoSaldo.esUsd;
-          });
+      if (esTodasCarga) {
+        const snaps = [], fallas = [];
+        for (let i = 0; i < PROVINCIAS.length; i++) {
+          setCargaEstado(`⟳ Cargando ${PROVINCIAS[i]} (${i + 1}/${PROVINCIAS.length})...`, 'cargando');
+          try { snaps.push(await leerProvincia(PROVINCIAS[i])); }
+          catch (err) { fallas.push(`${PROVINCIAS[i]}: ${err.message}`); }
         }
-        if (match) state.saldosPorHoja[match] = saldosRowsFromAOA(allValues[saldTitle] || []);
-      });
+        if (!snaps.length) throw new Error(fallas.join(' | '));
+        state.snapsTodas = snaps;
+        state.condFileProvincia = 'TODAS';
+        state.condFileRaw = snaps.flatMap(sn => sn.condRaw.map(c => Object.assign({}, c, { _prov: sn.provincia })));
+        state.cuentasSheets = snaps.flatMap(sn => sn.cuentasSheets);
+        state.saldosPorHoja = {};
+        const nC = snaps.reduce((a, sn) => a + sn.nCuentas, 0), nS = snaps.reduce((a, sn) => a + sn.nSaldos, 0);
+        setCargaEstado(fallas.length
+          ? `⚠ TODAS incompleto — no se pudo cargar: ${fallas.join(' | ')}`
+          : `✓ TODAS actualizado — ${snaps.length} provincias, ${nC} pestaña(s) de cuentas, ${nS} con saldos para validar.`, fallas.length ? 'error' : 'ok');
+        if (state.cuentasSheets.some(x => x.checked) && state.provinciaActual === 'TODAS') runAnalysis();
+        return;
+      }
 
-      const nSaldos = Object.keys(state.saldosPorHoja).length;
-      const nClientesAprox = state.cuentasSheets.reduce((a, s) => a + s.rows.filter((r, i, arr) => arr.findIndex(x => x.COD_CLI === r.COD_CLI) === i).length, 0);
-      setCargaEstado(`✓ ${provincia} actualizado — ${cuentasTitles.length} pestaña(s) de cuentas, ${nSaldos} con saldos para validar, ${state.condFileRaw.length} grupos en condiciones.`, 'ok');
+      state.snapsTodas = null;
+      const snap = await leerProvincia(provincia);
+      state.condFileProvincia = provincia;
+      state.condFileRaw = snap.condRaw;
+      state.cuentasSheets = snap.cuentasSheets;
+      state.saldosPorHoja = snap.saldosPorHoja;
+      setCargaEstado(`✓ ${provincia} actualizado — ${snap.nCuentas} pestaña(s) de cuentas, ${snap.nSaldos} con saldos para validar, ${state.condFileRaw.length} grupos en condiciones.`, 'ok');
       // Análisis automático al cargar/actualizar la provincia (ya no hay botón "Analizar cuentas")
       if (state.cuentasSheets.some(s => s.checked) && state.provinciaActual === provincia) runAnalysis();
     } catch (err) {
@@ -1367,6 +1399,7 @@
       state.saldosPorHoja = {};
       state.condFileRaw = [];
       state.condFileProvincia = null;
+      state.snapsTodas = null;
     } finally {
       $('btn-actualizar').disabled = !state.provinciaActual;
       updateAnalizarState();
@@ -1412,6 +1445,172 @@
     };
   }
 
+  const NOMBRE_PROV = { TUCUMAN: 'Tucumán', SALTA: 'Salta', JUJUY: 'Jujuy', CATAMARCA: 'Catamarca' };
+  const hayProv = () => state.provinciaActual === 'TODAS';
+  const nomProv = (p) => NOMBRE_PROV[p] || p || '—';
+  const thProv = () => hayProv() ? '<th>Provincia</th>' : '';
+  const tdProv = (p) => hayProv() ? `<td>${nomProv(p)}</td>` : '';
+  const gk = (prov, cod) => hayProv() ? `${prov}:${cod}` : String(cod); // clave de grupo (los códigos pueden repetirse entre provincias)
+
+  // Analiza todas las pestañas de cuentas de UNA provincia (snap = {provincia, condRaw, cuentasSheets, saldosPorHoja}).
+  // multi = true cuando se están juntando varias provincias (las claves de cliente llevan prefijo de provincia).
+  function analizarSnapshot(snap, baseConfigGlobal, multi) {
+    const baseConfig = Object.assign({}, baseConfigGlobal);
+    const results = {};
+    const effectiveCondRaw = snap.condRaw;
+    const pref = multi ? snap.provincia + ':' : '';
+
+    // Etiquetas ##CUOTA / ##DIFERIDO / ##NOBAJA / ##SORTEO del archivo de condiciones.
+    const tags = extraerTodosLosTags(effectiveCondRaw);
+    baseConfig.excepcionesCliente = Object.assign({}, tags.cuotas, baseConfig.excepcionesCliente);
+    baseConfig.pagosDiferidos = Object.assign({}, tags.diferidos, baseConfig.pagosDiferidos);
+    baseConfig.ganadorSorteo = new Set([...tags.sorteo, ...baseConfig.ganadorSorteo]);
+    baseConfig.nobajas = tags.nobajas;
+
+    // Grupos con beneficio por substring en nombre de grupo
+    const gruposLib = new Set();
+    if (baseConfig.gruposLibSubstring) {
+      effectiveCondRaw.forEach(r => {
+        if (String(r.NOMBRE_GRU || '').toUpperCase().includes(baseConfig.gruposLibSubstring)) {
+          gruposLib.add(String(r.COD_GRU).trim());
+        }
+      });
+    }
+
+    // Destino por grupo (código de 3 letras dentro del nombre, ej: "EGR-CBW-...")
+    const codGruToNombre = {};
+    effectiveCondRaw.forEach(r => { codGruToNombre[String(r.COD_GRU).trim()] = r.NOMBRE_GRU; });
+    const gruposNoReconocidosMap = new Map(); // codGru -> {nombre, code}
+
+    snap.cuentasSheets.filter(s => s.checked).forEach(s => {
+      const moneda = guessMoneda(s.name);
+      const config = Object.assign({}, baseConfig, { moneda });
+      const { results: res } = LedgerLogic.procesarHoja(s.rows, effectiveCondRaw, config);
+
+      // marcar beneficio por grupo
+      res.forEach(r => { if (gruposLib.has(r.codGru)) r.esLib = true; });
+
+      // marcar destino y colegio por grupo
+      res.forEach(r => {
+        const nombreGru = codGruToNombre[r.codGru];
+        const destInfo = getDestinoInfo(nombreGru);
+        r.destino = destInfo.label;
+        r.nombreGru = nombreGru || '';
+        r.destinoReconocido = destInfo.recognized;
+        r.colegio = getColegioFromNombre(nombreGru);
+        r.provincia = snap.provincia;
+        r.rowKey = pref + r.cod;
+        if (!destInfo.recognized && !gruposNoReconocidosMap.has(r.codGru)) {
+          gruposNoReconocidosMap.set(r.codGru, { nombre: nombreGru || '(sin nombre)', code: destInfo.code });
+        }
+      });
+
+      const counts = {
+        'AL DIA': 0, 'DADO DE BAJA': 0, 'DEUDA SALDADA': 0, 'SIN PAGOS': 0,
+        'GANADOR SORTEO': 0, 'CON BENEFICIOS': 0
+      };
+      res.forEach(r => {
+        if (r.esLib) counts['CON BENEFICIOS']++;
+        else if (counts[r.estado] !== undefined) counts[r.estado]++;
+      });
+
+      let validation = null;
+      const refRows = snap.saldosPorHoja[s.name];
+      if (refRows && refRows.length) {
+        const calcDict = new Map(res.map(r => [r.cod, r]));
+        const codigosEnSaldos = new Set();
+        let coinciden = 0; const diffs = []; const noEnc = [];
+        refRows.forEach(row => {
+          const codVal = row.COD_CLIENT;
+          if (codVal === null || codVal === undefined || String(codVal).trim() === '') return;
+          const cod = String(codVal).trim();
+          codigosEnSaldos.add(cod);
+          const refV = row.SALDO;
+          if (refV === null || refV === undefined) return;
+          if (!calcDict.has(cod)) { noEnc.push({ cod, nombre: row.RAZON_SOCI, refV, provincia: snap.provincia, key: pref + cod }); return; }
+          const r = calcDict.get(cod);
+          const calcV = (r.totalPorAbonar || 0) - (r.totalPagadoActivo || 0);
+          const diff = Math.round((calcV - refV) * 100) / 100;
+          if (Math.abs(diff) < 0.10) coinciden++;
+          // Los clientes Dado de Baja ya se muestran en su propia sección
+          // ("Clientes dados de baja"); no los duplicamos acá.
+          else if (r.estado !== 'DADO DE BAJA') diffs.push({ cod, nombre: r.nombre, grupo: r.codGru, refV, calcV: Math.round(calcV*100)/100, diff, tieneFac: r.tieneFac, provincia: snap.provincia, key: pref + cod });
+        });
+        // Clientes que están en cuentas pero no aparecen en la pestaña "SL" (dirección inversa)
+        const faltaEnSaldos = res
+          .filter(r => !codigosEnSaldos.has(r.cod))
+          .map(r => ({ cod: r.cod, nombre: r.nombre, grupo: r.codGru, provincia: snap.provincia, key: pref + r.cod }));
+        diffs.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+        validation = { coinciden, total: refRows.length, diffs, noEnc, faltaEnSaldos, sheetRef: `SL ${s.name}` };
+      }
+
+      // Recibos (REC/RSC) del mes analizado, directo de los comprobantes de la hoja
+      // (no depende del viaje activo de cada cliente).
+      const recibosMes = [];
+      (s.rows || []).forEach(row => {
+        const t = String(row.T_COMP || '').trim().toUpperCase();
+        if (t !== 'REC' && t !== 'RSC') return;
+        const f = LedgerLogic.parseDate(row.FECHA_EMIS);
+        if (!f || f.getUTCFullYear() !== baseConfig.lastEval[0] || f.getUTCMonth() + 1 !== baseConfig.lastEval[1]) return;
+        const m = Number(row.HABER) || 0;
+        if (m <= 0) return;
+        const di = getDestinoInfo(codGruToNombre[String(row.COD_GRU).trim()]);
+        recibosMes.push({ f, m, destino: di.label, cod: row.COD_CLI, nombre: row.RAZON_SOC, provincia: snap.provincia, key: pref + String(row.COD_CLI).trim() });
+      });
+      // Comprobantes por cliente (en el orden de la planilla) para el detalle de cuenta
+      const rowsByCli = {};
+      (s.rows || []).forEach(row => { const k = pref + String(row.COD_CLI).trim(); (rowsByCli[k] = rowsByCli[k] || []).push(row); });
+      const duplicados = (s.duplicados || []).map(d => Object.assign({}, d, { provincia: snap.provincia }));
+      results[s.name] = { results: res, counts, validation, moneda, recibosMes, rowsByCli, duplicados };
+    });
+    return { results, gruposNoReconocidosMap };
+  }
+
+  // Junta los resultados de varias provincias en pestañas por año + moneda ("2026 PESOS", "2026 USD"...).
+  function fusionarResultados(lista) {
+    const normalizar = (name) => {
+      const año = (String(name).match(/\d{4}/) || [''])[0];
+      return `${año} ${/USD|DOLAR/i.test(name) ? 'USD' : 'PESOS'}`.trim();
+    };
+    const fus = {};
+    lista.forEach(({ provincia, results }) => {
+      Object.entries(results).forEach(([name, d]) => {
+        const k = normalizar(name);
+        if (!fus[k]) fus[k] = { results: [], counts: {}, moneda: d.moneda, recibosMes: [], rowsByCli: {}, duplicados: [], vals: [], sinSaldos: [] };
+        const o = fus[k];
+        o.results.push(...d.results);
+        Object.entries(d.counts).forEach(([c, n]) => { o.counts[c] = (o.counts[c] || 0) + n; });
+        o.recibosMes.push(...d.recibosMes);
+        Object.assign(o.rowsByCli, d.rowsByCli);
+        o.duplicados.push(...d.duplicados);
+        if (d.validation) o.vals.push(d.validation); else o.sinSaldos.push({ provincia, results: d.results });
+      });
+    });
+    const out = {};
+    Object.keys(fus).sort((a, b) => {
+      const ua = /USD/.test(a) ? 1 : 0, ub = /USD/.test(b) ? 1 : 0;
+      return (ua - ub) || a.localeCompare(b);
+    }).forEach(k => {
+      const o = fus[k];
+      let validation = null;
+      if (o.vals.length) {
+        validation = {
+          coinciden: o.vals.reduce((a, v) => a + v.coinciden, 0),
+          total: o.vals.reduce((a, v) => a + v.total, 0),
+          diffs: o.vals.flatMap(v => v.diffs).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff)),
+          noEnc: o.vals.flatMap(v => v.noEnc),
+          faltaEnSaldos: o.vals.flatMap(v => v.faltaEnSaldos),
+          sheetRef: `SL ${k} (todas las provincias)`,
+        };
+        // Provincias sin pestaña de saldos para este año/moneda: sus clientes quedan "sin validar"
+        o.sinSaldos.forEach(sv => sv.results.forEach(r => validation.faltaEnSaldos.push({ cod: r.cod, nombre: r.nombre, grupo: r.codGru, provincia: sv.provincia, key: r.rowKey })));
+        validation.sinSaldosEn = o.sinSaldos.map(sv => sv.provincia);
+      }
+      out[k] = { results: o.results, counts: o.counts, validation, moneda: o.moneda, recibosMes: o.recibosMes, rowsByCli: o.rowsByCli, duplicados: o.duplicados };
+    });
+    return out;
+  }
+
   function runAnalysis() {
     const btn = $('btn-analizar');
     btn.disabled = true;
@@ -1420,114 +1619,22 @@
     setTimeout(() => {
       try {
         const baseConfig = buildConfig();
-        const results = {};
-        const { condRaw: effectiveCondRaw } = getEffectiveCondRaw();
-
-        // Etiquetas ##CUOTA / ##DIFERIDO / ##NOBAJA / ##SORTEO del archivo de condiciones.
-        // Las entradas manuales (Parámetros de control) tienen prioridad sobre las del archivo,
-        // para poder probar un ajuste puntual sin tocar el Excel.
-        const tags = extraerTodosLosTags(effectiveCondRaw);
-        baseConfig.excepcionesCliente = Object.assign({}, tags.cuotas, baseConfig.excepcionesCliente);
-        baseConfig.pagosDiferidos = Object.assign({}, tags.diferidos, baseConfig.pagosDiferidos);
-        baseConfig.ganadorSorteo = new Set([...tags.sorteo, ...baseConfig.ganadorSorteo]);
-        baseConfig.nobajas = tags.nobajas;
-
-        // Grupos con beneficio por substring en nombre de grupo
-        const gruposLib = new Set();
-        if (baseConfig.gruposLibSubstring) {
-          effectiveCondRaw.forEach(r => {
-            if (String(r.NOMBRE_GRU || '').toUpperCase().includes(baseConfig.gruposLibSubstring)) {
-              gruposLib.add(String(r.COD_GRU).trim());
-            }
+        let results, noRec = new Map();
+        if (state.provinciaActual === 'TODAS' && state.snapsTodas) {
+          const lista = state.snapsTodas.map(sn => {
+            const r = analizarSnapshot(sn, baseConfig, true);
+            r.gruposNoReconocidosMap.forEach((v, k) => noRec.set(sn.provincia + ':' + k, v));
+            return { provincia: sn.provincia, results: r.results };
           });
+          results = fusionarResultados(lista);
+        } else {
+          const { condRaw } = getEffectiveCondRaw();
+          const r = analizarSnapshot({ provincia: state.provinciaActual, condRaw, cuentasSheets: state.cuentasSheets, saldosPorHoja: state.saldosPorHoja }, baseConfig, false);
+          results = r.results; noRec = r.gruposNoReconocidosMap;
         }
 
-        // Destino por grupo (código de 3 letras dentro del nombre, ej: "EGR-CBW-...")
-        const codGruToNombre = {};
-        effectiveCondRaw.forEach(r => { codGruToNombre[String(r.COD_GRU).trim()] = r.NOMBRE_GRU; });
-        const gruposNoReconocidosMap = new Map(); // codGru -> {nombre, code}
-
-        state.cuentasSheets.filter(s => s.checked).forEach(s => {
-          const moneda = guessMoneda(s.name);
-          const config = Object.assign({}, baseConfig, { moneda });
-          const { results: res } = LedgerLogic.procesarHoja(s.rows, effectiveCondRaw, config);
-
-          // marcar beneficio por grupo
-          res.forEach(r => { if (gruposLib.has(r.codGru)) r.esLib = true; });
-
-          // marcar destino y colegio por grupo
-          res.forEach(r => {
-            const nombreGru = codGruToNombre[r.codGru];
-            const destInfo = getDestinoInfo(nombreGru);
-            r.destino = destInfo.label;
-            r.nombreGru = nombreGru || '';
-            r.destinoReconocido = destInfo.recognized;
-            r.colegio = getColegioFromNombre(nombreGru);
-            if (!destInfo.recognized && !gruposNoReconocidosMap.has(r.codGru)) {
-              gruposNoReconocidosMap.set(r.codGru, { nombre: nombreGru || '(sin nombre)', code: destInfo.code });
-            }
-          });
-
-          const counts = {
-            'AL DIA': 0, 'DADO DE BAJA': 0, 'DEUDA SALDADA': 0, 'SIN PAGOS': 0,
-            'GANADOR SORTEO': 0, 'CON BENEFICIOS': 0
-          };
-          res.forEach(r => {
-            if (r.esLib) counts['CON BENEFICIOS']++;
-            else if (counts[r.estado] !== undefined) counts[r.estado]++;
-          });
-
-          let validation = null;
-          const refRows = state.saldosPorHoja[s.name];
-          if (refRows && refRows.length) {
-            const calcDict = new Map(res.map(r => [r.cod, r]));
-            const codigosEnSaldos = new Set();
-            let coinciden = 0; const diffs = []; const noEnc = [];
-            refRows.forEach(row => {
-              const codVal = row.COD_CLIENT;
-              if (codVal === null || codVal === undefined || String(codVal).trim() === '') return;
-              const cod = String(codVal).trim();
-              codigosEnSaldos.add(cod);
-              const refV = row.SALDO;
-              if (refV === null || refV === undefined) return;
-              if (!calcDict.has(cod)) { noEnc.push({ cod, nombre: row.RAZON_SOCI, refV }); return; }
-              const r = calcDict.get(cod);
-              const calcV = (r.totalPorAbonar || 0) - (r.totalPagadoActivo || 0);
-              const diff = Math.round((calcV - refV) * 100) / 100;
-              if (Math.abs(diff) < 0.10) coinciden++;
-              // Los clientes Dado de Baja ya se muestran en su propia sección
-              // ("Clientes dados de baja"); no los duplicamos acá.
-              else if (r.estado !== 'DADO DE BAJA') diffs.push({ cod, nombre: r.nombre, grupo: r.codGru, refV, calcV: Math.round(calcV*100)/100, diff, tieneFac: r.tieneFac });
-            });
-            // Clientes que están en cuentas pero no aparecen en la pestaña "SL" (dirección inversa)
-            const faltaEnSaldos = res
-              .filter(r => !codigosEnSaldos.has(r.cod))
-              .map(r => ({ cod: r.cod, nombre: r.nombre, grupo: r.codGru }));
-            diffs.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
-            validation = { coinciden, total: refRows.length, diffs, noEnc, faltaEnSaldos, sheetRef: `SL ${s.name}` };
-          }
-
-          // Recibos (REC/RSC) del mes analizado, directo de los comprobantes de la hoja
-          // (no depende del viaje activo de cada cliente).
-          const recibosMes = [];
-          (s.rows || []).forEach(row => {
-            const t = String(row.T_COMP || '').trim().toUpperCase();
-            if (t !== 'REC' && t !== 'RSC') return;
-            const f = LedgerLogic.parseDate(row.FECHA_EMIS);
-            if (!f || f.getUTCFullYear() !== baseConfig.lastEval[0] || f.getUTCMonth() + 1 !== baseConfig.lastEval[1]) return;
-            const m = Number(row.HABER) || 0;
-            if (m <= 0) return;
-            const di = getDestinoInfo(codGruToNombre[String(row.COD_GRU).trim()]);
-            recibosMes.push({ f, m, destino: di.label, cod: row.COD_CLI, nombre: row.RAZON_SOC });
-          });
-          // Comprobantes por cliente (en el orden de la planilla) para el detalle de cuenta
-          const rowsByCli = {};
-          (s.rows || []).forEach(row => { const k = String(row.COD_CLI).trim(); (rowsByCli[k] = rowsByCli[k] || []).push(row); });
-          results[s.name] = { results: res, counts, validation, moneda, recibosMes, rowsByCli, duplicados: s.duplicados || [] };
-        });
-
         state.results = results;
-        state.gruposNoReconocidos = Array.from(gruposNoReconocidosMap.entries()).map(([codGru, v]) => ({ codGru, nombre: v.nombre, code: v.code }));
+        state.gruposNoReconocidos = Array.from(noRec.entries()).map(([codGru, v]) => ({ codGru, nombre: v.nombre, code: v.code }));
         state.activeTab = Object.keys(results)[0] || null;
         renderResults();
       } catch (err) {
@@ -1577,17 +1684,17 @@
     // Deuda Saldada, Sin Pagos, Ganador Sorteo o Con Beneficios cuentan como activos).
     const todosLosClientes = sheetNames.flatMap(n => state.results[n].results);
     const { condRaw: condRawParaTotal } = getEffectiveCondRaw();
-    const gruposTotalSet = new Set(condRawParaTotal.map(c => String(c.COD_GRU).trim()));
+    const gruposTotalSet = new Set(condRawParaTotal.map(c => gk(c._prov, String(c.COD_GRU).trim())));
     const gruposActivosSet = new Set();
     todosLosClientes.forEach(r => {
       const esActivo = r.esLib || r.estado !== 'DADO DE BAJA';
-      if (esActivo) gruposActivosSet.add(r.codGru);
+      if (esActivo) gruposActivosSet.add(gk(r.provincia, r.codGru));
     });
     const gruposActivosHtml = `<div class="field-hint" style="margin-top:6px; font-size:13px; color:var(--ink);">
       <span class="frac" style="font-family:'IBM Plex Mono',monospace; font-weight:600;">${gruposActivosSet.size} / ${gruposTotalSet.size}</span> grupos empresarios activos</div>`;
 
     const todoOk = totalBajas === 0 && totalControlar === 0 && sinValidar === 0 && totalSinPagos === 0;
-    const provinciaMsg = state.provinciaActual ? state.provinciaActual : '';
+    const provinciaMsg = hayProv() ? 'TODAS LAS PROVINCIAS' : (state.provinciaActual ? state.provinciaActual : '');
 
     // Stamp banner
     const banner = el('div', 'stamp-banner');
@@ -1678,17 +1785,18 @@
 
         // Agrupar por grupo empresario para poder señalar exactamente cuáles faltan
         const { condRaw: condRawActual } = getEffectiveCondRaw();
-        const nombrePorGrupo = (codGru) => {
-          const entry = condRawActual.find(c => String(c.COD_GRU).trim() === codGru);
+        const nombrePorGrupo = (codGru, prov) => {
+          const entry = condRawActual.find(c => String(c.COD_GRU).trim() === codGru && (!c._prov || c._prov === prov));
           return entry ? entry.NOMBRE_GRU : null;
         };
-        const gruposAfectados = new Map(); // codGru -> {count, nombre}
+        const gruposAfectados = new Map(); // clave de grupo -> {count, nombre}
         activosSinCuota.forEach(r => {
-          if (!gruposAfectados.has(r.codGru)) gruposAfectados.set(r.codGru, { count: 0, nombre: nombrePorGrupo(r.codGru) });
-          gruposAfectados.get(r.codGru).count++;
+          const kg = gk(r.provincia, r.codGru);
+          if (!gruposAfectados.has(kg)) gruposAfectados.set(kg, { count: 0, nombre: nombrePorGrupo(r.codGru, r.provincia), cod: r.codGru, prov: r.provincia });
+          gruposAfectados.get(kg).count++;
         });
-        const listaGrupos = [...gruposAfectados.entries()]
-          .map(([cg, info]) => `Grupo ${cg}${info.nombre ? ` ("${info.nombre}")` : ' (no está en el archivo de condiciones)'} — ${info.count} cliente(s)`)
+        const listaGrupos = [...gruposAfectados.values()]
+          .map((info) => `Grupo ${info.cod}${hayProv() ? ' [' + nomProv(info.prov) + ']' : ''}${info.nombre ? ` ("${info.nombre}")` : ' (no está en el archivo de condiciones)'} — ${info.count} cliente(s)`)
           .join('<br>&nbsp;&nbsp;• ');
 
         warn.innerHTML = `⚠ ${activosSinCuota.length} de ${data.results.length} clientes activos tienen Cuota Mínima en 0. `
@@ -1705,23 +1813,28 @@
         const summary = el('div', 'val-summary');
         summary.innerHTML = `Validado contra <strong>Saldos (${v.sheetRef})</strong> — <span class="frac">${v.coinciden}/${v.total}</span> coinciden`;
         panel.appendChild(summary);
+        if (hayProv() && v.sinSaldosEn && v.sinSaldosEn.length) {
+          const nsv = el('div', 'field-hint', `Sin pestaña de saldos para este año/moneda en: ${v.sinSaldosEn.map(nomProv).join(', ')} (sus clientes figuran como no validados).`);
+          nsv.style.marginBottom = '8px';
+          panel.appendChild(nsv);
+        }
 
         // Clientes no validados (existen en un archivo pero no en el otro)
         const noValidados = [
-          ...v.faltaEnSaldos.map(x => ({ cod: x.cod, nombre: x.nombre, grupo: x.grupo, falta: `SL ${n}` })),
-          ...v.noEnc.map(x => ({ cod: x.cod, nombre: x.nombre, grupo: '—', falta: n }))
+          ...v.faltaEnSaldos.map(x => ({ cod: x.cod, nombre: x.nombre, grupo: x.grupo, falta: `SL ${n}`, provincia: x.provincia })),
+          ...v.noEnc.map(x => ({ cod: x.cod, nombre: x.nombre, grupo: '—', falta: n, provincia: x.provincia }))
         ];
         if (noValidados.length) {
           panel.appendChild(el('div', 'section-title', `Clientes no validados (${noValidados.length})`));
           const scrollNV = el('div', 'table-scroll');
           const tableNV = el('table', 'ledger');
           tableNV.innerHTML = `<thead><tr>
-            <th>Código</th><th>Nombre</th><th>Grupo</th><th>No está en</th>
+            ${thProv()}<th>Código</th><th>Nombre</th><th>Grupo</th><th>No está en</th>
           </tr></thead>`;
           const tbodyNV = el('tbody');
           noValidados.forEach(x => {
             const tr = el('tr');
-            tr.innerHTML = `<td>${x.cod}</td><td>${x.nombre || '—'}</td><td>${x.grupo}</td><td>${x.falta}</td>`;
+            tr.innerHTML = `${tdProv(x.provincia)}<td>${x.cod}</td><td>${x.nombre || '—'}</td><td>${x.grupo}</td><td>${x.falta}</td>`;
             tbodyNV.appendChild(tr);
           });
           tableNV.appendChild(tbodyNV);
@@ -1737,19 +1850,19 @@
             const scroll = el('div', 'table-scroll');
             const table = el('table', 'ledger');
             table.innerHTML = `<thead><tr>
-              <th>Código</th><th>Nombre</th><th>Grupo</th>
+              ${thProv()}<th>Código</th><th>Nombre</th><th>Grupo</th>
               <th class="num">Saldo referencia</th><th class="num">Saldo calculado</th><th class="num">Diferencia</th><th>FAC</th>
             </tr></thead>`;
             const tbody = el('tbody');
             v.diffs.forEach(d => {
               const tr = el('tr');
               const badgeCls = d.diff >= 0 ? 'diff-pos' : 'diff-neg';
-              tr.innerHTML = `<td><a class="cli-link">${d.cod}</a></td><td><a class="cli-link">${d.nombre}</a></td><td>${d.grupo}</td>
+              tr.innerHTML = `${tdProv(d.provincia)}<td><a class="cli-link">${d.cod}</a></td><td><a class="cli-link">${d.nombre}</a></td><td>${d.grupo}</td>
                 <td class="num">${fmtNum(d.refV, data.moneda)}</td>
                 <td class="num">${fmtNum(d.calcV, data.moneda)}</td>
                 <td class="num"><span class="badge ${badgeCls}">${d.diff >= 0 ? '+' : ''}${fmtNum(d.diff, data.moneda)}</span></td>
                 <td style="text-align:center;">${d.tieneFac ? 'Sí' : '—'}</td>`;
-              const rCli = data.results.find(x => String(x.cod) === String(d.cod)) || { cod: d.cod, nombre: d.nombre, codGru: d.grupo };
+              const rCli = data.results.find(x => (x.rowKey || String(x.cod)) === (d.key || String(d.cod))) || { cod: d.cod, nombre: d.nombre, codGru: d.grupo, rowKey: d.key, provincia: d.provincia };
               tr.querySelectorAll('.cli-link').forEach(a => a.addEventListener('click', () => abrirDetalleCliente(rCli, data, n)));
               tbody.appendChild(tr);
             });
@@ -1771,14 +1884,14 @@
         const scrollBaja = el('div', 'table-scroll');
         const tableBaja = el('table', 'ledger');
         tableBaja.innerHTML = `<thead><tr>
-          <th>Código</th><th>Nombre</th><th>Grupo</th>
+          ${thProv()}<th>Código</th><th>Nombre</th><th>Grupo</th>
           <th class="num">Saldo Pendiente</th><th>Baja Desde</th>
         </tr></thead>`;
         const tbodyBaja = el('tbody');
         bajas.forEach(r => {
           const pend = (r.totalPorAbonar || 0) - (r.totalPagadoActivo || 0);
           const tr = el('tr');
-          tr.innerHTML = `<td><a class="cli-link">${r.cod}</a></td><td><a class="cli-link">${r.nombre}</a></td><td>${r.codGru}</td>
+          tr.innerHTML = `${tdProv(r.provincia)}<td><a class="cli-link">${r.cod}</a></td><td><a class="cli-link">${r.nombre}</a></td><td>${r.codGru}</td>
             <td class="num">${fmtNum(pend, data.moneda)}</td>
             <td>${r.bajaDesde}</td>`;
           tr.querySelectorAll('.cli-link').forEach(a => a.addEventListener('click', () => abrirDetalleCliente(r, data, n)));
@@ -1801,10 +1914,10 @@
       let activosCorrectos = [];
       if (data.validation) {
         const v2 = data.validation;
-        const codigosNoValidados = new Set([...v2.faltaEnSaldos.map(x => x.cod), ...v2.noEnc.map(x => x.cod)]);
-        const codigosConDiferencia = new Set(v2.diffs.map(x => x.cod));
+        const codigosNoValidados = new Set([...v2.faltaEnSaldos.map(x => x.key || x.cod), ...v2.noEnc.map(x => x.key || x.cod)]);
+        const codigosConDiferencia = new Set(v2.diffs.map(x => x.key || x.cod));
         activosCorrectos = data.results.filter(r =>
-          r.estado !== 'DADO DE BAJA' && !codigosNoValidados.has(r.cod) && !codigosConDiferencia.has(r.cod)
+          r.estado !== 'DADO DE BAJA' && !codigosNoValidados.has(r.rowKey || r.cod) && !codigosConDiferencia.has(r.rowKey || r.cod)
         );
         // Los que NO tienen CAU en el viaje actual (columna con ✗) van arriba para verse
         // y corregirse; al cargar el CAU vuelven a su lugar habitual. Orden estable.
@@ -1858,12 +1971,12 @@
           tablaContenedor.appendChild(el('div', 'empty-note', 'No hay clientes que coincidan.'));
           return;
         }
-        const gruposEnLista = new Set(lista.map(r => r.codGru)).size;
+        const gruposEnLista = new Set(lista.map(r => gk(r.provincia, r.codGru))).size;
         const labelGrupo = mostrarConteoGrupo ? `Grupo (${gruposEnLista})` : 'Grupo';
         const scrollAct = el('div', 'table-scroll');
         const tableAct = el('table', 'ledger');
         tableAct.innerHTML = `<thead><tr>
-          <th>${labelGrupo}</th><th>Colegio</th><th>Destino</th><th>Código</th><th>Nombre</th><th class="num">Viajes</th>
+          ${thProv()}<th>${labelGrupo}</th><th>Colegio</th><th>Destino</th><th>Código</th><th>Nombre</th><th class="num">Viajes</th>
           <th>Último Pago Registrado</th><th>CAU (viaje actual)</th><th>FAC (viaje actual)</th><th>Observaciones</th>
         </tr></thead>`;
         const tbodyAct = el('tbody');
@@ -1874,7 +1987,7 @@
           else if (r.esLib && r.estado === 'DEUDA SALDADA') obsSimple = 'Con beneficios — saldo 0';
           else if (r.estado === 'SIN PAGOS') obsSimple = 'Cliente sin pagos';
           else if (r.estado === 'DEUDA SALDADA') obsSimple = 'Deuda saldada';
-          tr.innerHTML = `<td>${r.codGru}</td><td>${r.colegio || '—'}</td><td>${r.destino || '—'}</td><td><a class="cli-link" data-cod="${r.cod}">${r.cod}</a></td><td><a class="cli-link" data-cod="${r.cod}">${r.nombre}</a></td>
+          tr.innerHTML = `${tdProv(r.provincia)}<td>${r.codGru}</td><td>${r.colegio || '—'}</td><td>${r.destino || '—'}</td><td><a class="cli-link" data-cod="${r.cod}">${r.cod}</a></td><td><a class="cli-link" data-cod="${r.cod}">${r.nombre}</a></td>
             <td class="num">${r.viajes}</td>
             <td>${r.ultimoPago ? fmtDate(r.ultimoPago) : '—'}</td>
             <td style="text-align:center;">${(r.cauMonto || 0) > 0 ? '✓' : '✗'}</td>
@@ -1930,7 +2043,7 @@
   function abrirDetalleCliente(r, data, nombreHoja) {
     const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const moneda = data.moneda;
-    const filas = ((data.rowsByCli || {})[String(r.cod).trim()] || []).slice();
+    const filas = ((data.rowsByCli || {})[r.rowKey || String(r.cod).trim()] || []).slice();
     filas.sort((a, b) => (a.FECHA_EMIS - b.FECHA_EMIS)); // estable: respeta el orden de la planilla en el mismo día
     const anio = (String(nombreHoja).match(/20\d\d/) || ['—'])[0];
     const ultima = filas.length ? filas[filas.length - 1] : null;
@@ -1946,6 +2059,7 @@
         <h2>${esc(r.nombre)}</h2>
         <div style="font-size:13px; color:#555;">Cliente ${esc(r.cod)} · Grupo ${esc(r.codGru)}${r.nombreGru ? ' — ' + esc(r.nombreGru) : ''}</div>
         <div class="det-chips">
+          ${hayProv() && r.provincia ? `<span class="det-chip"><b>Provincia:</b> ${esc(nomProv(r.provincia))}</span>` : ''}
           <span class="det-chip"><b>Colegio:</b> ${esc(r.colegio || '—')}</span>
           <span class="det-chip"><b>Destino:</b> ${esc(r.destino || '—')}</span>
           <span class="det-chip"><b>Año de viaje:</b> ${esc(anio)}</span>
@@ -2013,8 +2127,8 @@
       const d = r.destino || '—';
       if (!porDestino.has(d)) porDestino.set(d, new Map());
       const mapa = porDestino.get(d);
-      const k = [r.codGru, r.colegio || ''].join('|');
-      if (!mapa.has(k)) mapa.set(k, { codGru: r.codGru, nombreGru: r.nombreGru || '', colegio: r.colegio || '—', n: 0 });
+      const k = [r.provincia || '', r.codGru, r.colegio || ''].join('|');
+      if (!mapa.has(k)) mapa.set(k, { codGru: r.codGru, nombreGru: r.nombreGru || '', colegio: r.colegio || '—', provincia: r.provincia, n: 0 });
       mapa.get(k).n++;
     });
     const bloques = [...porDestino.entries()]
@@ -2030,7 +2144,7 @@
       const tbA = el('tbody');
       filas.forEach(f => {
         const tr = el('tr');
-        tr.innerHTML = `<td>${esc(f.codGru)}${f.nombreGru ? ' — ' + esc(f.nombreGru) : ''}</td><td>${esc(f.colegio)}</td><td>${esc(state.provinciaActual || '—')}</td><td class="num">${f.n}</td>`;
+        tr.innerHTML = `<td>${esc(f.codGru)}${f.nombreGru ? ' — ' + esc(f.nombreGru) : ''}</td><td>${esc(f.colegio)}</td><td>${esc(nomProv(f.provincia || state.provinciaActual))}</td><td class="num">${f.n}</td>`;
         tbA.appendChild(tr);
       });
       const trT = el('tr');
@@ -2044,8 +2158,8 @@
     const fmtF = (f) => `${String(f.getUTCDate()).padStart(2, '0')}/${String(f.getUTCMonth() + 1).padStart(2, '0')}`;
     const porCli = new Map();
     (data.recibosMes || []).forEach(p => {
-      const k = String(p.cod);
-      if (!porCli.has(k)) porCli.set(k, { cod: p.cod, nombre: p.nombre || '', total: 0, pagos: [] });
+      const k = String(p.key || p.cod);
+      if (!porCli.has(k)) porCli.set(k, { cod: p.cod, nombre: p.nombre || '', provincia: p.provincia, total: 0, pagos: [] });
       const o = porCli.get(k); o.total += p.m; o.pagos.push(p);
     });
     const listado = [...porCli.values()].sort((a, b) => (b.total - a.total) || String(a.cod).localeCompare(String(b.cod), undefined, { numeric: true }));
@@ -2057,17 +2171,17 @@
     } else {
       const scrollB = el('div', 'table-scroll');
       const tB = el('table', 'ledger');
-      tB.innerHTML = `<thead><tr><th>Código</th><th>Cliente</th><th>Pago/s del mes</th><th class="num">Total del mes</th></tr></thead>`;
+      tB.innerHTML = `<thead><tr>${thProv()}<th>Código</th><th>Cliente</th><th>Pago/s del mes</th><th class="num">Total del mes</th></tr></thead>`;
       const tbB = el('tbody');
       listado.forEach(o => {
         o.pagos.sort((x, y) => x.f - y.f);
         const det = o.pagos.map(p => `${fmtF(p.f)}: ${esc(fmtNum(p.m, moneda))}`).join(' · ');
         const tr = el('tr');
-        tr.innerHTML = `<td>${esc(o.cod)}</td><td>${esc(o.nombre)}</td><td>${det}</td><td class="num">${esc(fmtNum(o.total, moneda))}</td>`;
+        tr.innerHTML = `${tdProv(o.provincia)}<td>${esc(o.cod)}</td><td>${esc(o.nombre)}</td><td>${det}</td><td class="num">${esc(fmtNum(o.total, moneda))}</td>`;
         tbB.appendChild(tr);
       });
       const trT = el('tr');
-      trT.innerHTML = `<td colspan="3"><strong>Total</strong></td><td class="num"><strong>${esc(fmtNum(listado.reduce((a, o) => a + o.total, 0), moneda))}</strong></td>`;
+      trT.innerHTML = `<td colspan="${hayProv() ? 4 : 3}"><strong>Total</strong></td><td class="num"><strong>${esc(fmtNum(listado.reduce((a, o) => a + o.total, 0), moneda))}</strong></td>`;
       tbB.appendChild(trT);
       tB.appendChild(tbB); scrollB.appendChild(tB); pagosBox.appendChild(scrollB);
     }
@@ -2085,6 +2199,7 @@
 
     Object.entries(state.results).forEach(([sheetName, data]) => {
       const rows = data.results.map(r => ({
+        ...(hayProv() ? { 'Provincia': nomProv(r.provincia) } : {}),
         'Cod Grupo': r.codGru, 'N° Cliente': r.cod, 'Nombre': r.nombre,
         'Viajes': r.viajes, 'Fecha DIN': fmtDate(r.fechaDin),
         'Monto DIN': r.montoDin, 'Dinero a Favor': r.dineroFavor,
@@ -2122,7 +2237,7 @@
       Object.entries(state.results).forEach(([sheetName, data]) => {
         if (!data.validation) return;
         data.validation.diffs.forEach(d => {
-          valRows.push({ 'Pestaña': sheetName, 'Código': d.cod, 'Nombre': d.nombre, 'Grupo': d.grupo,
+          valRows.push({ ...(hayProv() ? { 'Provincia': nomProv(d.provincia) } : {}), 'Pestaña': sheetName, 'Código': d.cod, 'Nombre': d.nombre, 'Grupo': d.grupo,
             'Saldo Referencia': d.refV, 'Saldo Calculado': d.calcV, 'Diferencia': d.diff, 'FAC': d.tieneFac ? 'Sí' : '—' });
         });
       });
@@ -2148,6 +2263,7 @@
       state.saldosPorHoja = {};
       state.condFileRaw = [];
       state.condFileProvincia = null;
+      state.snapsTodas = null;
       $('carga-estado').style.display = 'none';
       updateAnalizarState();
       return;
