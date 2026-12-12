@@ -317,6 +317,22 @@
   .stamp-copy p { margin: 0; font-size: 13.5px; color: var(--graphite-soft); max-width: 480px; }
   .stamp-copy .big-frac { font-family: 'Nunito Sans', 'Nunito Sans', 'Inter', sans-serif; font-size: 15px; color: var(--ink); margin-top: 8px; }
 
+  /* ---------- Bloques desplegables: pasajeros activos ---------- */
+  .act-block { border: 1px solid var(--paper-line); border-radius: 12px; background: #fff; margin: 0 0 10px; overflow: hidden; }
+  .act-head {
+    all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 12px;
+    padding: 14px 18px; cursor: pointer; font-family: inherit;
+  }
+  .act-head:hover { background: #F7F8FD; }
+  .act-head:focus-visible { outline: 2px solid #C7D0F5; outline-offset: -2px; }
+  .act-chev { display: inline-block; color: var(--graphite-soft); font-size: 12px; transition: transform .15s ease; width: 14px; }
+  .act-block.open .act-chev { transform: rotate(90deg); }
+  .act-title { font-weight: 700; font-size: 14.5px; color: var(--ink); flex: 1; }
+  .act-count { font-size: 12.5px; color: var(--graphite-soft); background: #EEF1FB; border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+  .act-count b { color: var(--pine); font-size: 14px; }
+  .act-body { display: none; padding: 0 18px 16px; border-top: 1px solid var(--paper-line); padding-top: 12px; }
+  .act-block.open .act-body { display: block; }
+
   /* ---------- Dashboard resumen ---------- */
   .dash { margin-bottom: 22px; }
   .dash-head {
@@ -549,7 +565,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V59</span>
+  <span class="version-badge">V61</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2365,7 +2381,15 @@
       .sort((x, y) => (y.total - x.total) || x.d.localeCompare(y.d));
     if (!bloques.length) wrap.appendChild(el('div', 'empty-note', 'No hay pasajeros activos en esta pestaña.'));
     bloques.forEach(bl => {
-      wrap.appendChild(titulo(`${esc(nombreHoja || '')} - Pasajeros activos por colegio - ${esc(bl.d)}`));
+      const bloqueAct = el('div', 'act-block');
+      const headAct = el('button', 'act-head'); headAct.type = 'button'; headAct.setAttribute('aria-expanded', 'false');
+      headAct.innerHTML = `<span class="act-chev">▸</span><span class="act-title">${esc(nombreHoja || '')} - Pasajeros activos por colegio - ${esc(bl.d)}</span><span class="act-count"><b>${bl.total}</b> pasajero${bl.total === 1 ? '' : 's'}</span>`;
+      const bodyAct = el('div', 'act-body');
+      headAct.addEventListener('click', () => {
+        const abierto = bloqueAct.classList.toggle('open');
+        headAct.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+      });
+      bloqueAct.appendChild(headAct); bloqueAct.appendChild(bodyAct); wrap.appendChild(bloqueAct);
       const filas = bl.filas.sort((a, b) => (b.n - a.n) || (a.colegio.localeCompare(b.colegio)) || (String(a.codGru).localeCompare(String(b.codGru), undefined, { numeric: true })));
       const scrollA = el('div', 'table-scroll');
       const tA = el('table', 'ledger');
@@ -2379,7 +2403,7 @@
       const trT = el('tr');
       trT.innerHTML = `<td colspan="3"><strong>Total</strong></td><td class="num"><strong>${bl.total}</strong></td>`;
       tbA.appendChild(trT);
-      tA.appendChild(tbA); scrollA.appendChild(tA); wrap.appendChild(scrollA);
+      tA.appendChild(tbA); scrollA.appendChild(tA); bodyAct.appendChild(scrollA);
     });
 
     // B) pasajeros con pagos (REC/RSC) en el mes analizado, de mayor a menor monto
@@ -2392,11 +2416,19 @@
       const o = porCli.get(k); o.total += p.m; o.pagos.push(p);
     });
     const listado = [...porCli.values()].sort((a, b) => (b.total - a.total) || String(a.cod).localeCompare(String(b.cod), undefined, { numeric: true }));
-    const pagosBox = el('div', 'pagos-mes-box');
-    pagosBox.style.cssText = 'margin-top:26px; padding:14px 16px 16px; background:#E8F0F8; border:1px solid #9DB8D3; border-left:6px solid #3347B8; border-radius:3px;';
-    pagosBox.appendChild(titulo(`${esc(nombreHoja || '')} - Pagos del mes ${String(M).padStart(2, '0')}/${Y} por pasajero (${listado.length})`));
+    const pagosBox = el('div', 'pagos-mes-box act-block');
+    pagosBox.style.cssText = 'margin-top:26px; background:#F8F9FE; border:1px solid #E1E6F8; border-left:3px solid #3347B8;';
+    const totalMes = listado.reduce((a, o) => a + o.total, 0);
+    const headPagos = el('button', 'act-head'); headPagos.type = 'button'; headPagos.setAttribute('aria-expanded', 'false');
+    headPagos.innerHTML = `<span class="act-chev">▸</span><span class="act-title" style="color:#26379A;">${esc(nombreHoja || '')} - Pagos del mes ${String(M).padStart(2, '0')}/${Y} por pasajero</span><span class="act-count"><b>${listado.length}</b> pasajero${listado.length === 1 ? '' : 's'}${listado.length ? ' · <b>' + esc(fmtNum(totalMes, moneda)) + '</b>' : ''}</span>`;
+    const bodyPagos = el('div', 'act-body');
+    headPagos.addEventListener('click', () => {
+      const abierto = pagosBox.classList.toggle('open');
+      headPagos.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+    });
+    pagosBox.appendChild(headPagos); pagosBox.appendChild(bodyPagos);
     if (!listado.length) {
-      pagosBox.appendChild(el('div', 'empty-note', 'No hay pagos registrados en el mes analizado.'));
+      bodyPagos.appendChild(el('div', 'empty-note', 'No hay pagos registrados en el mes analizado.'));
     } else {
       const scrollB = el('div', 'table-scroll');
       const tB = el('table', 'ledger');
@@ -2412,10 +2444,9 @@
       const trT = el('tr');
       trT.innerHTML = `<td colspan="${hayProv() ? 4 : 3}"><strong>Total</strong></td><td class="num"><strong>${esc(fmtNum(listado.reduce((a, o) => a + o.total, 0), moneda))}</strong></td>`;
       tbB.appendChild(trT);
-      tB.appendChild(tbB); scrollB.appendChild(tB); pagosBox.appendChild(scrollB);
+      tB.appendChild(tbB); scrollB.appendChild(tB); bodyPagos.appendChild(scrollB);
     }
 
-    const tt = pagosBox.firstChild; if (tt) { tt.style.color = '#26379A'; tt.style.borderBottomColor = '#3347B8'; }
     wrap.appendChild(pagosBox);
 
     return wrap;
