@@ -317,6 +317,57 @@
   .stamp-copy p { margin: 0; font-size: 13.5px; color: var(--graphite-soft); max-width: 480px; }
   .stamp-copy .big-frac { font-family: 'IBM Plex Mono', monospace; font-size: 15px; color: var(--ink); margin-top: 8px; }
 
+  /* ---------- Dashboard resumen ---------- */
+  .dash { margin-bottom: 22px; }
+  .dash-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    background: var(--ink); color: #EDE7D3; border-radius: var(--radius) var(--radius) 0 0;
+    padding: 18px 22px; border-bottom: 3px solid var(--gold);
+  }
+  .dash-head .dash-prov { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #C9BC97; margin-bottom: 3px; }
+  .dash-head h3 { margin: 0; font-size: 20px; color: #fff; font-family: 'IBM Plex Serif', serif; }
+  .dash-head p { margin: 4px 0 0; font-size: 12.5px; color: #C9BC97; max-width: 560px; }
+  .dash-pill {
+    display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-radius: 999px;
+    font-weight: 700; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+  }
+  .dash-pill .pn { font-family: 'IBM Plex Mono', monospace; font-size: 26px; line-height: 1; }
+  .dash-pill.warn { background: rgba(162,59,46,.16); color: #FFB3A7; border: 1px solid rgba(255,179,167,.45); }
+  .dash-pill.ok { background: rgba(30,111,92,.22); color: #9BE3CC; border: 1px solid rgba(155,227,204,.45); }
+  .dash-body {
+    background: var(--paper-raised); border: 1px solid var(--paper-line); border-top: none;
+    border-radius: 0 0 var(--radius) var(--radius); box-shadow: var(--shadow-lg); padding: 18px 22px 20px;
+  }
+  .dash-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .kpi {
+    background: var(--paper); border: 1px solid var(--paper-line); border-radius: var(--radius); padding: 14px 16px;
+  }
+  .kpi .k-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--graphite-soft); font-weight: 600; }
+  .kpi .k-val { font-family: 'IBM Plex Mono', monospace; font-size: 30px; font-weight: 600; color: var(--ink); margin-top: 4px; line-height: 1.1; }
+  .kpi .k-val small { font-size: 15px; color: var(--graphite-soft); font-weight: 500; }
+  .kpi .k-sub { font-size: 12px; color: var(--graphite-soft); margin-top: 4px; }
+  .kpi .k-bar { height: 7px; background: var(--paper-line); border-radius: 99px; overflow: hidden; margin-top: 9px; }
+  .kpi .k-bar i { display: block; height: 100%; background: var(--stamp-teal); border-radius: 99px; }
+  .kpi .k-bar i.warn { background: var(--gold); }
+  .dash-sec { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--graphite-soft); font-weight: 700; margin: 4px 0 8px; }
+  .todook-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .todook-tile {
+    display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--radius);
+    border: 1px solid var(--paper-line); background: var(--paper);
+  }
+  .todook-tile .tn { font-family: 'IBM Plex Mono', monospace; font-size: 24px; font-weight: 700; min-width: 34px; }
+  .todook-tile .tl { font-size: 12px; line-height: 1.25; color: var(--graphite); }
+  .todook-tile.ok { border-color: rgba(30,111,92,.4); background: rgba(30,111,92,.07); }
+  .todook-tile.ok .tn { color: var(--stamp-teal); }
+  .todook-tile.bad { border-color: rgba(162,59,46,.45); background: rgba(162,59,46,.07); }
+  .todook-tile.bad .tn { color: var(--stamp-red); }
+  .dist-bar { display: flex; height: 14px; border-radius: 99px; overflow: hidden; background: var(--paper-line); margin-bottom: 8px; }
+  .dist-bar i { display: block; height: 100%; }
+  .dist-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--graphite); }
+  .dist-legend span b { font-family: 'IBM Plex Mono', monospace; }
+  .dist-legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  .dash-note { margin-top: 12px; font-size: 12.5px; }
+
   /* ---------- Tables ---------- */
   table.ledger { width: 100%; border-collapse: collapse; font-size: 12.8px; }
   table.ledger th {
@@ -335,18 +386,22 @@
   .badge.diff-pos { background: rgba(184,134,43,0.16); color: #8A6412; }
   .badge.diff-neg { background: rgba(162,59,46,0.14); color: var(--stamp-red-dark); }
 
-  .counts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px,1fr)); gap: 10px; margin-bottom: 18px; }
+  .counts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap: 12px; margin-bottom: 18px; }
   .count-card {
     background: var(--paper); border: 1px solid var(--paper-line); border-radius: var(--radius);
-    padding: 12px 14px;
+    padding: 12px 14px 12px; --c: var(--graphite-soft); border-top: 4px solid var(--c);
   }
-  .count-card .n { font-family: 'IBM Plex Mono', monospace; font-size: 22px; font-weight: 600; color: var(--ink); }
-  .count-card .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--graphite-soft); margin-top: 2px; }
-  .count-card.ok { border-left: 4px solid var(--stamp-teal); }
-  .count-card.baja { border-left: 4px solid var(--stamp-red); }
-  .count-card.saldada { border-left: 4px solid #2E5C8A; }
-  .count-card.sp { border-left: 4px solid var(--gold); }
-  .count-card.benef { border-left: 4px solid #7A4BA8; }
+  .count-card .n { font-family: 'IBM Plex Mono', monospace; font-size: 30px; font-weight: 600; color: var(--ink); line-height: 1.1; }
+  .count-card .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--graphite-soft); margin-top: 3px; font-weight: 600; }
+  .count-card .pct { font-size: 11.5px; color: var(--graphite-soft); margin-top: 6px; }
+  .count-card .pct b { color: var(--c); font-family: 'IBM Plex Mono', monospace; }
+  .count-card .cbar { height: 5px; background: var(--paper-line); border-radius: 99px; overflow: hidden; margin-top: 5px; }
+  .count-card .cbar i { display: block; height: 100%; background: var(--c); border-radius: 99px; }
+  .count-card.ok { --c: var(--stamp-teal); }
+  .count-card.baja { --c: var(--stamp-red); }
+  .count-card.saldada { --c: #2E5C8A; }
+  .count-card.sp { --c: var(--gold); }
+  .count-card.benef { --c: #7A4BA8; }
 
   .section-title {
     font-family: 'IBM Plex Serif', serif; font-weight: 600; font-size: 14.5px; color: var(--ink);
@@ -395,7 +450,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V57</span>
+  <span class="version-badge">V58</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1723,40 +1778,83 @@
     const todoOk = totalBajas === 0 && totalControlar === 0 && sinValidar === 0 && totalSinPagos === 0;
     const provinciaMsg = hayProv() ? 'TODAS LAS PROVINCIAS' : (state.provinciaActual ? state.provinciaActual : '');
 
-    // Stamp banner
-    const banner = el('div', 'stamp-banner');
+    // Dashboard resumen
+    const pct1 = (a, b) => b > 0 ? Math.round(a / b * 1000) / 10 : 0;
+    const fmtPct = v => String(v).replace('.', ',');
+    const globalCounts = {};
+    sheetNames.forEach(n => {
+      const c = state.results[n].counts || {};
+      Object.keys(c).forEach(k => { globalCounts[k] = (globalCounts[k] || 0) + (c[k] || 0); });
+    });
+    const distMeta = [
+      ['AL DIA', 'Al día', 'var(--stamp-teal)'], ['DEUDA SALDADA', 'Deuda saldada', '#2E5C8A'],
+      ['CON BENEFICIOS', 'Con beneficios', '#7A4BA8'], ['SIN PAGOS', 'Sin pagos', 'var(--gold)'],
+      ['DADO DE BAJA', 'Dado de baja', 'var(--stamp-red)']
+    ];
+    const distTotal = distMeta.reduce((a, m) => a + (globalCounts[m[0]] || 0), 0);
+    const distHtml = distTotal > 0 ? `
+      <div class="dash-sec">Distribución de clientes (${distTotal})</div>
+      <div class="dist-bar">${distMeta.filter(m => globalCounts[m[0]]).map(m =>
+        `<i style="width:${(globalCounts[m[0]] / distTotal * 100).toFixed(2)}%; background:${m[2]};" title="${m[1]}: ${globalCounts[m[0]]}"></i>`).join('')}</div>
+      <div class="dist-legend">${distMeta.filter(m => globalCounts[m[0]]).map(m =>
+        `<span><span class="dot" style="background:${m[2]};"></span>${m[1]} <b>${globalCounts[m[0]]}</b> (${fmtPct(pct1(globalCounts[m[0]], distTotal))}%)</span>`).join('')}</div>` : '';
+    const pctGrupos = pct1(gruposActivosSet.size, gruposTotalSet.size);
+    const gruposKpi = `<div class="kpi"><div class="k-lbl">Grupos empresarios activos</div>
+        <div class="k-val">${gruposActivosSet.size} <small>/ ${gruposTotalSet.size}</small></div>
+        <div class="k-sub">${fmtPct(pctGrupos)}% de los grupos tiene clientes activos</div>
+        <div class="k-bar"><i style="width:${pctGrupos}%"></i></div></div>`;
+
+    const banner = el('div', 'dash');
     if (anyValidation) {
-      const stamp = el('div', 'stamp ' + (todoOk ? 'ok' : 'warn'));
-      stamp.innerHTML = todoOk
-        ? `<div class="s1">CUENTAS</div><div class="s2">✓ OK</div><div class="s3">CONCILIADO</div>`
-        : `<div class="s1">CUENTAS</div><div class="s2">${totalBajas + totalControlar + sinValidar + totalSinPagos}</div><div class="s3">A REVISAR</div>`;
-      banner.appendChild(stamp);
-      const copy = el('div', 'stamp-copy');
+      const aRevisar = totalBajas + totalControlar + sinValidar + totalSinPagos;
+      const pctCoin = pct1(totalCoin, totalRef);
       const detalleSinValidar = desgloseSinValidar.map(x => `${x.pestaña} (${x.n})`).join(', ');
-      copy.innerHTML = `<div style="font-size:11.5px; color:#A39B84; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:4px;">${provinciaMsg}</div>
-        <h3>${todoOk ? 'Todo OK! no queda nada por ajustar' : 'Hay diferencias para revisar'}</h3>
-        <p>Se compararon los saldos calculados contra el archivo de saldos de referencia en las pestañas donde indicaste una relación.</p>
-        <div class="big-frac">${totalCoin} / ${totalRef} clientes coinciden</div>
-        ${gruposActivosHtml}
-        <div style="margin-top:10px; padding:10px 12px; background:rgba(0,0,0,0.03); border-radius:3px; font-size:13px; line-height:1.9;">
-          <strong>Para llegar a "Todo OK" necesitás estos 4 números en 0:</strong><br>
-          Dados de Baja: <strong>${totalBajas}</strong><br>
-          Clientes a controlar su saldo: <strong>${totalControlar}</strong><br>
-          Clientes sin validar: <strong>${sinValidar}</strong><br>
-          Sin Pagos: <strong>${totalSinPagos}</strong>
+      const tile = (n, lbl) => `<div class="todook-tile ${n === 0 ? 'ok' : 'bad'}"><div class="tn">${n === 0 ? '✓' : n}</div><div class="tl">${lbl}</div></div>`;
+      banner.innerHTML = `
+        <div class="dash-head">
+          <div>
+            <div class="dash-prov">${provinciaMsg}</div>
+            <h3>${todoOk ? 'Todo OK! no queda nada por ajustar' : 'Hay diferencias para revisar'}</h3>
+            <p>Se compararon los saldos calculados contra el archivo de saldos de referencia en las pestañas donde indicaste una relación.</p>
+          </div>
+          <div class="dash-pill ${todoOk ? 'ok' : 'warn'}">${todoOk ? '<span class="pn">✓</span> Conciliado' : `<span class="pn">${aRevisar}</span> cuentas<br>a revisar`}</div>
         </div>
-        ${totalBeneficios > 0 ? `<p style="margin-top:8px; color:#6B21A8;">ℹ ${totalBeneficios} cliente(s) figuran Con Beneficios.</p>` : ''}
-        ${sinValidar > 0 ? `<p style="margin-top:8px; color:var(--stamp-red-dark);">⚠ ${sinValidar} cliente(s) de ${totalClientesAnalizados} analizados no se pudieron validar (no aparecen del otro lado, cuentas o "SL"). Por pestaña: ${detalleSinValidar}.</p>` : ''}`;
-      banner.appendChild(copy);
+        <div class="dash-body">
+          <div class="dash-kpis">
+            <div class="kpi"><div class="k-lbl">Clientes que coinciden</div>
+              <div class="k-val">${totalCoin} <small>/ ${totalRef}</small></div>
+              <div class="k-sub">${fmtPct(pctCoin)}% de coincidencia con el saldo de referencia</div>
+              <div class="k-bar"><i class="${pctCoin < 100 ? 'warn' : ''}" style="width:${pctCoin}%"></i></div></div>
+            ${gruposKpi}
+            <div class="kpi"><div class="k-lbl">Clientes analizados</div>
+              <div class="k-val">${totalClientesAnalizados}</div>
+              <div class="k-sub">${totalBeneficios > 0 ? `<span style="color:#6B21A8;">ℹ ${totalBeneficios} con beneficios</span>` : 'en todas las pestañas'}</div></div>
+          </div>
+          <div class="dash-sec">Para llegar a "Todo OK" estos 4 números deben estar en 0</div>
+          <div class="todook-grid">
+            ${tile(totalBajas, 'Dados de baja')}
+            ${tile(totalControlar, 'Clientes a controlar su saldo')}
+            ${tile(sinValidar, 'Clientes sin validar')}
+            ${tile(totalSinPagos, 'Sin pagos')}
+          </div>
+          ${distHtml}
+          ${sinValidar > 0 ? `<div class="dash-note" style="color:var(--stamp-red-dark);">⚠ ${sinValidar} cliente(s) de ${totalClientesAnalizados} analizados no se pudieron validar (no aparecen del otro lado, cuentas o "SL"). Por pestaña: ${detalleSinValidar}.</div>` : ''}
+        </div>`;
     } else {
-      const stamp = el('div', 'stamp ok');
-      stamp.innerHTML = `<div class="s1">ANÁLISIS</div><div class="s2">✓</div><div class="s3">COMPLETO</div>`;
-      banner.appendChild(stamp);
-      const copy = el('div', 'stamp-copy');
-      copy.innerHTML = `<h3>Análisis completo</h3>
-        <p>No se cargó archivo de saldos de referencia, así que no hay validación cruzada — solo el detalle por cliente.</p>
-        ${gruposActivosHtml}`;
-      banner.appendChild(copy);
+      banner.innerHTML = `
+        <div class="dash-head">
+          <div>
+            <div class="dash-prov">${provinciaMsg}</div>
+            <h3>Análisis completo</h3>
+            <p>No se cargó archivo de saldos de referencia, así que no hay validación cruzada — solo el detalle por cliente.</p>
+          </div>
+          <div class="dash-pill ok"><span class="pn">✓</span> Completo</div>
+        </div>
+        <div class="dash-body">
+          <div class="dash-kpis">${gruposKpi}
+            <div class="kpi"><div class="k-lbl">Clientes analizados</div><div class="k-val">${totalClientesAnalizados}</div></div></div>
+          ${distHtml}
+        </div>`;
     }
     container.appendChild(banner);
 
@@ -1792,11 +1890,15 @@
         ['DEUDA SALDADA', 'Deuda saldada', 'saldada'], ['SIN PAGOS', 'Sin pagos', 'sp'],
         ['CON BENEFICIOS', 'Con beneficios', 'benef']
       ];
+      const totalTab = countMeta.reduce((a, m) => a + (data.counts[m[0]] || 0), 0);
       countMeta.forEach(([key, label, cls]) => {
         const v = data.counts[key] || 0;
         if (v === 0 && key === 'CON BENEFICIOS') return;
         const card = el('div', 'count-card ' + cls);
-        card.innerHTML = `<div class="n">${v}</div><div class="lbl">${label}</div>`;
+        const pc = totalTab > 0 ? Math.round(v / totalTab * 1000) / 10 : 0;
+        card.innerHTML = `<div class="n">${v}</div><div class="lbl">${label}</div>
+          <div class="pct"><b>${String(pc).replace('.', ',')}%</b> del total de la pestaña</div>
+          <div class="cbar"><i style="width:${pc}%"></i></div>`;
         cg.appendChild(card);
       });
       panel.appendChild(cg);
