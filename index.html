@@ -497,6 +497,8 @@
   .tab-nav { border-bottom: 1px solid var(--paper-line) !important; gap: 2px !important; padding-top: 0 !important; }
   .tab-nav button { background: none !important; border: none !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important; color: var(--graphite-soft) !important; padding: 10px 16px !important; top: 1px !important; font-weight: 600; }
   .tab-nav button:hover { color: var(--ink) !important; }
+  .tab-nav button.tab-sep { margin-left: 22px !important; position: relative; }
+  .tab-nav button.tab-sep::before { content: ""; position: absolute; left: -12px; top: 10px; bottom: 10px; width: 1px; background: #CBD1DC; }
   .tab-nav button.active { background: none !important; color: var(--pine) !important; border-bottom-color: var(--pine) !important; }
   .folder-tab { background: #fff !important; border: 1px solid var(--paper-line) !important; border-radius: 999px !important; top: 0 !important; }
 
@@ -565,7 +567,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V61</span>
+  <span class="version-badge">V62</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1832,7 +1834,7 @@
 
         state.results = results;
         state.gruposNoReconocidos = Array.from(noRec.entries()).map(([codGru, v]) => ({ codGru, nombre: v.nombre, code: v.code }));
-        state.activeTab = Object.keys(results)[0] || null;
+        state.activeTab = ordenarTabs(Object.keys(results))[0] || null;
         renderResults();
       } catch (err) {
         alert('Ocurrió un error durante el análisis: ' + err.message + '\n\n' + err.stack);
@@ -1975,8 +1977,12 @@
 
     // Tabs
     const nav = el('div', 'tab-nav');
-    sheetNames.forEach(n => {
+    let anioPrev = null;
+    ordenarTabs(sheetNames).forEach(n => {
       const b = el('button', n === state.activeTab ? 'active' : '', n);
+      const a = anioDeTab(n);
+      if (anioPrev !== null && a !== anioPrev) b.classList.add('tab-sep');
+      anioPrev = a;
       b.onclick = () => { state.activeTab = n; renderResults(); };
       nav.appendChild(b);
     });
@@ -2346,6 +2352,16 @@
     }
     selTipo.addEventListener('change', pintar); chkRev.addEventListener('change', pintar);
     pintar();
+  }
+
+  // Orden de las pestañas: por año y, dentro de cada año, PESOS y luego USD.
+  function anioDeTab(n) { const m = String(n).match(/(\d{4})/); return m ? m[1] : null; }
+  function ordenarTabs(names) {
+    const monedaRank = n => /USD|DOLAR/i.test(n) ? 1 : 0;
+    return names.map((n, i) => ({ n, i, a: anioDeTab(n) })).sort((x, y) => {
+      if (x.a && y.a) return (x.a.localeCompare(y.a)) || (monedaRank(x.n) - monedaRank(y.n)) || (x.i - y.i);
+      if (x.a) return -1; if (y.a) return 1; return x.i - y.i;
+    }).map(o => o.n);
   }
 
   // ---------- Dashboard por pestaña ----------
