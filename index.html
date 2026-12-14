@@ -317,6 +317,30 @@
   .stamp-copy p { margin: 0; font-size: 13.5px; color: var(--graphite-soft); max-width: 480px; }
   .stamp-copy .big-frac { font-family: 'Nunito Sans', 'Nunito Sans', 'Inter', sans-serif; font-size: 15px; color: var(--ink); margin-top: 8px; }
 
+  /* ---------- Pantalla de grupo ---------- */
+  .grp-overlay { position: fixed; inset: 0; background: #F6F7FA; z-index: 1000; overflow: auto; animation: detIn .15s ease-out; }
+  .grp-page { max-width: 1180px; margin: 0 auto; padding: 22px 28px 40px; }
+  .grp-back { border: 1px solid #DADFE8; background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 16px; font-weight: 600; font-size: 13px; cursor: pointer; font-family: inherit; }
+  .grp-back:hover { background: #F0F2F8; }
+  .grp-title { margin: 18px 0 16px; }
+  .grp-title h2 { margin: 0; font-size: 26px; font-weight: 700; color: var(--ink); }
+  .grp-sub { color: var(--graphite-soft); font-size: 13.5px; margin-top: 3px; }
+  .grp-cols { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .grp-cols { grid-template-columns: 1fr; } }
+  .grp-card { background: #fff; border: 1px solid var(--paper-line); border-radius: 14px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .grp-card-t { font-weight: 700; font-size: 15px; color: var(--ink); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .grp-badge { background: #EEF1FB; color: var(--pine); border-radius: 999px; padding: 2px 10px; font-size: 12.5px; }
+  .grp-cond { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .grp-cond th { text-align: left; font-weight: 600; color: var(--graphite-soft); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 9px 10px 9px 0; vertical-align: top; width: 38%; border-bottom: 1px solid #F0F2F6; }
+  .grp-cond td { padding: 9px 0; border-bottom: 1px solid #F0F2F6; color: var(--ink); }
+  .grp-ul { margin: 0; padding-left: 16px; } .grp-ul li { margin-bottom: 4px; }
+  .grp-scroll { overflow: auto; max-height: calc(100vh - 330px); border: 1px solid var(--paper-line); border-radius: 12px; }
+  .grp-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .grp-tabla th { position: sticky; top: 0; background: #fff; text-align: left; font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--graphite-soft); padding: 10px 12px; border-bottom: 1px solid var(--paper-line); }
+  .grp-tabla td { padding: 9px 12px; border-bottom: 1px solid #F0F2F6; }
+  .grp-tabla tr:hover td { background: #F7F8FD; }
+  .grp-tabla .num { text-align: right; width: 48px; color: var(--graphite-soft); }
+
   /* ---------- Bloques desplegables: pasajeros activos ---------- */
   .act-block { border: 1px solid var(--paper-line); border-radius: 12px; background: #fff; margin: 0 0 10px; overflow: hidden; }
   .act-head {
@@ -567,7 +591,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V62</span>
+  <span class="version-badge">V63</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1680,6 +1704,8 @@
     const codGruToNombre = {};
     effectiveCondRaw.forEach(r => { codGruToNombre[String(r.COD_GRU).trim()] = r.NOMBRE_GRU; });
     const gruposNoReconocidosMap = new Map(); // codGru -> {nombre, code}
+    const condPorGrupo = {};
+    effectiveCondRaw.forEach(r => { condPorGrupo[String(r.COD_GRU).trim()] = { nombre: r.NOMBRE_GRU || '', condicion: r.CONDICION || '', excepciones: r.EXCEPCIONES || '' }; });
 
     snap.cuentasSheets.filter(s => s.checked).forEach(s => {
       const moneda = guessMoneda(s.name);
@@ -1697,6 +1723,7 @@
         r.nombreGru = nombreGru || '';
         r.destinoReconocido = destInfo.recognized;
         r.colegio = getColegioFromNombre(nombreGru);
+        r.condGrupo = condPorGrupo[r.codGru] || null;
         r.provincia = snap.provincia;
         r.rowKey = pref + r.cod;
         if (!destInfo.recognized && !gruposNoReconocidosMap.has(r.codGru)) {
@@ -2204,7 +2231,7 @@
       buscadorWrap.appendChild(cajaBusqueda);
       tituloBarra.appendChild(buscadorWrap);
       activosWrap.appendChild(tituloBarra);
-      const bajadaActivos = el('div', 'field-hint', 'Hacé clic en algún cliente y podrás ver el detalle de su cuenta');
+      const bajadaActivos = el('div', 'field-hint', 'Hacé clic en un cliente para ver el detalle de su cuenta, o en el grupo / colegio para ver el listado de pasajeros y sus condiciones');
       bajadaActivos.style.cssText = 'margin:-4px 0 10px;';
       activosWrap.appendChild(bajadaActivos);
 
@@ -2237,13 +2264,14 @@
           else if (r.esLib && r.estado === 'DEUDA SALDADA') obsSimple = 'Con beneficios — saldo 0';
           else if (r.estado === 'SIN PAGOS') obsSimple = 'Cliente sin pagos';
           else if (r.estado === 'DEUDA SALDADA') obsSimple = 'Deuda saldada';
-          tr.innerHTML = `${tdProv(r.provincia)}<td>${r.codGru}</td><td>${r.colegio || '—'}</td><td>${r.destino || '—'}</td><td><a class="cli-link" data-cod="${r.cod}">${r.cod}</a></td><td><a class="cli-link" data-cod="${r.cod}">${r.nombre}</a></td>
+          tr.innerHTML = `${tdProv(r.provincia)}<td><a class="cli-link grp-link">${r.codGru}</a></td><td><a class="cli-link grp-link">${r.colegio || '—'}</a></td><td>${r.destino || '—'}</td><td><a class="cli-link" data-cod="${r.cod}">${r.cod}</a></td><td><a class="cli-link" data-cod="${r.cod}">${r.nombre}</a></td>
             <td class="num">${r.viajes}</td>
             <td>${r.ultimoPago ? fmtDate(r.ultimoPago) : '—'}</td>
             <td style="text-align:center;">${(r.cauMonto || 0) > 0 ? '✓' : '✗'}</td>
             <td style="text-align:center;">${r.tieneFacActivo ? '✓' : '✗'}</td>
             <td>${obsSimple}</td>`;
-          tr.querySelectorAll('.cli-link').forEach(a => a.addEventListener('click', () => abrirDetalleCliente(r, data, n)));
+          tr.querySelectorAll('.cli-link[data-cod]').forEach(a => a.addEventListener('click', () => abrirDetalleCliente(r, data, n)));
+          tr.querySelectorAll('.grp-link').forEach(a => a.addEventListener('click', () => abrirListadoGrupo(r, data, n, activosCorrectos)));
           tbodyAct.appendChild(tr);
         });
         tableAct.appendChild(tbodyAct);
@@ -2351,6 +2379,81 @@
       }).join('') || '<tr><td colspan="7" style="text-align:center; color:#777; padding:16px;">Sin comprobantes.</td></tr>';
     }
     selTipo.addEventListener('change', pintar); chkRev.addEventListener('change', pintar);
+    pintar();
+  }
+
+  // ---------- Pantalla: listado de pasajeros de un grupo + condiciones ----------
+  function abrirListadoGrupo(r0, data, nombreHoja, activosLista) {
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const moneda = data.moneda;
+    const clave = gk(r0.provincia, r0.codGru);
+    const mismoGrupo = (x) => gk(x.provincia, x.codGru) === clave;
+    const activos = activosLista.filter(mismoGrupo);
+    const todos = data.results.filter(mismoGrupo);
+    const anio = (String(nombreHoja).match(/20\d\d/) || ['—'])[0];
+    const cg = r0.condGrupo || {};
+    const [cuotaDef, senaDef] = LedgerLogic.parseCondicionDefault(cg.condicion);
+    const lineas = (t) => String(t || '').split('//').map(x => x.trim()).filter(Boolean);
+    const lista = (t) => { const l = lineas(t); return l.length ? `<ul class="grp-ul">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span style="color:#8A90A2;">—</span>'; };
+    const dniDe = (c) => state.dniPorCliente.get(String(c).trim()) || '';
+
+    const ov = document.createElement('div');
+    ov.className = 'grp-overlay';
+    ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
+      <button class="grp-back" type="button">← Volver</button>
+      <div class="grp-title">
+        <h2>${esc(r0.colegio || '—')}</h2>
+        <div class="grp-sub">Grupo ${esc(r0.codGru)}${r0.nombreGru ? ' — ' + esc(r0.nombreGru) : ''}</div>
+        <div class="det-chips">
+          ${hayProv() && r0.provincia ? `<span class="det-chip"><b>Provincia:</b> ${esc(nomProv(r0.provincia))}</span>` : ''}
+          <span class="det-chip"><b>Destino:</b> ${esc(r0.destino || '—')}</span>
+          <span class="det-chip"><b>Año de viaje:</b> ${esc(anio)}</span>
+          <span class="det-chip"><b>Moneda:</b> ${moneda === 'USD' ? 'USD (dólares)' : 'Pesos'}</span>
+        </div>
+      </div>
+      <div class="grp-cols">
+        <div class="grp-card">
+          <div class="grp-card-t">Condiciones del grupo</div>
+          <table class="grp-cond"><tbody>
+            <tr><th>Seña</th><td>${senaDef ? esc(fmtNum(senaDef, moneda)) : '—'}</td></tr>
+            <tr><th>Pago mínimo mensual</th><td>${cuotaDef ? esc(fmtNum(cuotaDef, moneda)) : '—'}</td></tr>
+            <tr><th>Grupo con beneficios</th><td>${r0.esLib ? 'Sí' : 'No'}</td></tr>
+            <tr><th>Condición (texto completo)</th><td>${lista(cg.condicion)}</td></tr>
+            <tr><th>Excepciones</th><td>${lista(cg.excepciones)}</td></tr>
+          </tbody></table>
+        </div>
+        <div class="grp-card grp-card-main">
+          <div class="grp-card-t">Pasajeros <span id="grp-count" class="grp-badge"></span></div>
+          <div class="det-tools" style="padding:0 0 10px;">
+            <label><input type="checkbox" id="grp-todos"> Incluir también dados de baja y otros estados del grupo</label>
+          </div>
+          <div class="grp-scroll"><table class="grp-tabla"><thead><tr id="grp-thead"></tr></thead><tbody id="grp-tbody"></tbody></table></div>
+        </div>
+      </div>
+      <div class="det-foot" style="margin-top:14px;">ESTE LISTADO ES UNA GUIA RAPIDA. PUEDE TENER ERRORES. SI EXISTE ALGUNA DUDA O VES ALGO INCORRECTO, POR FAVOR, CHEQUEAR EN TANGO</div>
+    </div>`;
+    document.body.appendChild(ov);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const cerrar = () => { ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.det-overlay')) cerrar(); };
+    document.addEventListener('keydown', onKey);
+    ov.querySelector('.grp-back').addEventListener('click', cerrar);
+
+    const chk = ov.querySelector('#grp-todos');
+    const pintar = () => {
+      const conTodos = chk.checked;
+      const filas = (conTodos ? todos : activos).slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+      ov.querySelector('#grp-count').textContent = filas.length;
+      ov.querySelector('#grp-thead').innerHTML = `<th class="num">N°</th><th>N° cliente</th><th>Nombre completo</th><th>DNI</th><th>Último pago registrado</th>${conTodos ? '<th>Estado</th>' : ''}`;
+      ov.querySelector('#grp-tbody').innerHTML = filas.map((r, i) => `<tr>
+        <td class="num">${i + 1}</td><td><a class="cli-link" data-cod="${esc(r.cod)}">${esc(r.cod)}</a></td><td><a class="cli-link" data-cod="${esc(r.cod)}">${esc(r.nombre)}</a></td>
+        <td>${esc(dniDe(r.cod)) || '<span style="color:#8A90A2;">no registrado</span>'}</td>
+        <td>${r.ultimoPago ? esc(fmtDate(r.ultimoPago)) : '—'}</td>${conTodos ? `<td>${esc(r.estado || '')}</td>` : ''}</tr>`).join('')
+        || `<tr><td colspan="6" style="text-align:center; color:#8A90A2; padding:16px;">No hay pasajeros para mostrar.</td></tr>`;
+      ov.querySelectorAll('#grp-tbody .cli-link').forEach((a, i) => a.addEventListener('click', () => abrirDetalleCliente(filas[Math.floor(i / 2)], data, nombreHoja)));
+    };
+    chk.addEventListener('change', pintar);
     pintar();
   }
 
