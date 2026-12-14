@@ -591,7 +591,7 @@
 <body>
 
 <div class="topbar">
-  <span class="version-badge">V63</span>
+  <span class="version-badge">V64</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1276,6 +1276,7 @@
     results: {}, // sheetName -> {results, counts, validation}
     gruposNoReconocidos: [], // [{codGru, nombre, code}]
     provinciaActual: '',
+    vendedorPorGrupo: new Map(), // código de grupo (sin ceros a la izquierda) -> texto crudo de "VENDIDO POR" (pestaña VENDEDORES)
     dniPorCliente: new Map(), // código de cliente -> nro. de documento (pestaña "CL + DNI + GRUPO" de Condiciones)
     activeTab: null,
   };
@@ -1572,10 +1573,57 @@
     });
     return m;
   }
-  async function cargarDnisEnEstado() {
-    try { state.dniPorCliente = await leerDnis(); return `${state.dniPorCliente.size} DNI cargados`; }
-    catch (err) { state.dniPorCliente = new Map(); return `⚠ sin DNI (${err.message})`; }
+  // Pestaña VENDEDORES de Condiciones: A = CODIGO del grupo, B = GRUPO EMPRESARIO, C = VENDIDO POR
+  const claveGrupo = (c) => String(c == null ? '' : c).trim().replace(/^0+(?=\d)/, '');
+  async function leerVendedores() {
+    const titles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
+    const t = titles.find(x => /VENDEDOR/i.test(x));
+    if (!t) throw new Error('no se encontró la pestaña "VENDEDORES" en Condiciones');
+    const vals = (await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [t]))[t] || [];
+    const m = new Map();
+    vals.slice(1).forEach(row => {
+      const cod = claveGrupo(row[0]);
+      const v = row[2] == null ? '' : String(row[2]).trim();
+      if (cod && v) m.set(cod, v);
+    });
+    ETIQUETAS_VENDEDOR.clear();
+    m.forEach(v => normalizarVendedor(v)); // fija la etiqueta de cada vendedor/dupla según el orden de la planilla
+    return m;
   }
+  async function cargarDnisEnEstado() {
+    let msg;
+    try { state.dniPorCliente = await leerDnis(); msg = `${state.dniPorCliente.size} DNI cargados`; }
+    catch (err) { state.dniPorCliente = new Map(); msg = `⚠ sin DNI (${err.message})`; }
+    try { state.vendedorPorGrupo = await leerVendedores(); msg += ` · ${state.vendedorPorGrupo.size} grupos con vendedor`; }
+    catch (err) { state.vendedorPorGrupo = new Map(); msg += ` · ⚠ sin vendedores (${err.message})`; }
+    return msg;
+  }
+
+  // ---------- Vendedores: normalización de nombres ----------
+  // Alias (variantes mal escritas de la misma persona -> nombre único). Se puede ampliar a mano.
+  const ALIAS_VENDEDORES = {
+    'LEANDRO VILLARBA': 'LEANDRO VILLALBA', 'FELIPE TOELDO': 'FELIPE TOLEDO',
+    'MARCOS MOOLINA': 'MARCOS MOLINA', 'CAZORLA ARIEL': 'ARIEL CAZORLA', 'CRISTIAN ISA': 'CHRISTIAN ISA',
+    'GINO MANINO': 'GINO MANNINO', 'GINO MANINNO': 'GINO MANNINO', 'JUANCHI': 'JUANCHY', 'ROBLES RAFAEL': 'RAFAEL ROBLES'
+  };
+  // Devuelve { key, label, nombres } o null. Cuando hay varios nombres (separados por "/", "//", "Y", "-", "+", ",", "&"...)
+  // se unen con " + "; "A y B" y "B / A" cuentan como el mismo vendedor conjunto.
+  const ETIQUETAS_VENDEDOR = new Map();
+  function normalizarVendedor(raw) {
+    if (raw == null) return null;
+    const limpiar = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\bREACTIVA\b|\bGRUPO\b|\b\d{2,4}\b/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.\-]+|[\s.\-]+$/g, '').trim();
+    const partes = String(raw).split(/\s*(?:\/\/|\/|\+|&|,|;|-|\s+Y\s+)\s*/i)
+      .map(limpiar)
+      .filter(x => x && !/^\?+$/.test(x) && !/^CAMBIO\b/.test(x))
+      .map(x => ALIAS_VENDEDORES[x] || x);
+    const nombres = [...new Set(partes)];
+    if (!nombres.length) return null;
+    const key = nombres.slice().sort((a, b) => a.localeCompare(b, 'es')).join(' + ');
+    if (!ETIQUETAS_VENDEDOR.has(key)) ETIQUETAS_VENDEDOR.set(key, nombres.join(' + ')); // se muestra en el orden en que apareció por primera vez
+    const label = ETIQUETAS_VENDEDOR.get(key);
+    return { key, label, nombres: label.split(' + ') };
+  }
+  const vendedorDeGrupo = (codGru) => normalizarVendedor(state.vendedorPorGrupo.get(claveGrupo(codGru)));
 
   async function cargarDatosDeProvincia(provincia) {
     $('btn-actualizar').disabled = true;
@@ -2382,6 +2430,57 @@
     pintar();
   }
 
+  // ---------- Pantalla: colegios vendidos por un vendedor (o por una dupla) ----------
+  function abrirVendedor(vend, data, nombreHoja) {
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const anio = (String(nombreHoja).match(/20\d\d/) || ['—'])[0];
+    const vigente = (r) => r.esLib || r.estado === 'AL DIA' || r.estado === 'DEUDA SALDADA';
+    // grupos de esta pestaña cuyo "vendido por" coincide exactamente (solo él / solo esa combinación)
+    const grupos = new Map();
+    data.results.forEach(r => {
+      const v = vendedorDeGrupo(r.codGru);
+      if (!v || v.key !== vend.key) return;
+      const k = gk(r.provincia, r.codGru);
+      if (!grupos.has(k)) grupos.set(k, { codGru: r.codGru, nombreGru: r.nombreGru || '', colegio: r.colegio || '—', destino: r.destino || '—', provincia: r.provincia, activos: 0, total: 0 });
+      const g = grupos.get(k); g.total++; if (vigente(r)) g.activos++;
+    });
+    const filas = [...grupos.values()].sort((a, b) => (b.activos - a.activos) || a.colegio.localeCompare(b.colegio, 'es'));
+    const totAct = filas.reduce((a, f) => a + f.activos, 0);
+    const conjunto = vend.nombres.length > 1;
+    const otras = [];   // otras combinaciones donde participa cada nombre (para orientar)
+    const ov = document.createElement('div');
+    ov.className = 'grp-overlay';
+    ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
+      <button class="grp-back" type="button">← Volver</button>
+      <div class="grp-title">
+        <h2>${esc(vend.label)}</h2>
+        <div class="grp-sub">${conjunto ? 'Colegios vendidos en conjunto por ' + vend.nombres.map(esc).join(' y ') : 'Colegios vendidos al 100% por este vendedor'}</div>
+        <div class="det-chips">
+          <span class="det-chip"><b>Pestaña:</b> ${esc(nombreHoja || '')}</span>
+          <span class="det-chip"><b>Año de viaje:</b> ${esc(anio)}</span>
+          <span class="det-chip"><b>Colegios:</b> ${filas.length}</span>
+          <span class="det-chip"><b>Pasajeros activos:</b> ${totAct}</span>
+        </div>
+      </div>
+      <div class="grp-card">
+        <div class="grp-card-t">Colegios <span class="grp-badge">${filas.length}</span></div>
+        <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Grupo</th><th>Colegio</th><th>Destino</th>${hayProv() ? '<th>Provincia</th>' : ''}<th class="num" style="width:auto;">Pasajeros activos</th></tr></thead><tbody>
+          ${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.codGru)}${f.nombreGru ? ' — ' + esc(f.nombreGru) : ''}</td><td><b>${esc(f.colegio)}</b></td><td>${esc(f.destino)}</td>${hayProv() ? `<td>${esc(nomProv(f.provincia))}</td>` : ''}<td class="num" style="width:auto;">${f.activos}</td></tr>`).join('')
+            || `<tr><td colspan="6" style="text-align:center; color:#8A90A2; padding:16px;">Este vendedor no tiene colegios con clientes en esta pestaña.</td></tr>`}
+          ${filas.length ? `<tr><td></td><td colspan="${hayProv() ? 4 : 3}"><b>Total</b></td><td class="num" style="width:auto;"><b>${totAct}</b></td></tr>` : ''}
+        </tbody></table></div>
+      </div>
+      <div class="det-foot" style="margin-top:14px;">LOS NOMBRES DE VENDEDORES SALEN DE LA PESTAÑA "VENDEDORES" DE CONDICIONES. LOS PASAJEROS ACTIVOS SON LOS DE LA PESTAÑA ${esc(nombreHoja || '')}.</div>
+    </div>`;
+    document.body.appendChild(ov);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const cerrar = () => { ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { const gs = document.querySelectorAll('.grp-overlay'); if (e.key === 'Escape' && !document.querySelector('.det-overlay') && gs[gs.length - 1] === ov) cerrar(); };
+    document.addEventListener('keydown', onKey);
+    ov.querySelector('.grp-back').addEventListener('click', cerrar);
+  }
+
   // ---------- Pantalla: listado de pasajeros de un grupo + condiciones ----------
   function abrirListadoGrupo(r0, data, nombreHoja, activosLista) {
     const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -2396,6 +2495,7 @@
     const lineas = (t) => String(t || '').split('//').map(x => x.trim()).filter(Boolean);
     const lista = (t) => { const l = lineas(t); return l.length ? `<ul class="grp-ul">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span style="color:#8A90A2;">—</span>'; };
     const dniDe = (c) => state.dniPorCliente.get(String(c).trim()) || '';
+    const vendGrp = vendedorDeGrupo(r0.codGru);
 
     const ov = document.createElement('div');
     ov.className = 'grp-overlay';
@@ -2418,6 +2518,7 @@
             <tr><th>Seña</th><td>${senaDef ? esc(fmtNum(senaDef, moneda)) : '—'}</td></tr>
             <tr><th>Pago mínimo mensual</th><td>${cuotaDef ? esc(fmtNum(cuotaDef, moneda)) : '—'}</td></tr>
             <tr><th>Grupo con beneficios</th><td>${r0.esLib ? 'Sí' : 'No'}</td></tr>
+            <tr><th>Vendido por</th><td>${vendGrp ? `<a class="cli-link" id="grp-vend">${esc(vendGrp.label)}</a>` : '—'}</td></tr>
             <tr><th>Condición (texto completo)</th><td>${lista(cg.condicion)}</td></tr>
             <tr><th>Excepciones</th><td>${lista(cg.excepciones)}</td></tr>
           </tbody></table>
@@ -2436,9 +2537,10 @@
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const cerrar = () => { ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', onKey); };
-    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.det-overlay')) cerrar(); };
+    const onKey = (e) => { const gs = document.querySelectorAll('.grp-overlay'); if (e.key === 'Escape' && !document.querySelector('.det-overlay') && gs[gs.length - 1] === ov) cerrar(); };
     document.addEventListener('keydown', onKey);
     ov.querySelector('.grp-back').addEventListener('click', cerrar);
+    const aVend = ov.querySelector('#grp-vend'); if (aVend) aVend.addEventListener('click', () => abrirVendedor(vendGrp, data, nombreHoja));
 
     const chk = ov.querySelector('#grp-todos');
     const pintar = () => {
@@ -2492,7 +2594,7 @@
       if (!porDestino.has(d)) porDestino.set(d, new Map());
       const mapa = porDestino.get(d);
       const k = [r.provincia || '', r.codGru, r.colegio || ''].join('|');
-      if (!mapa.has(k)) mapa.set(k, { codGru: r.codGru, nombreGru: r.nombreGru || '', colegio: r.colegio || '—', provincia: r.provincia, n: 0 });
+      if (!mapa.has(k)) mapa.set(k, { codGru: r.codGru, nombreGru: r.nombreGru || '', colegio: r.colegio || '—', provincia: r.provincia, vend: vendedorDeGrupo(r.codGru), n: 0 });
       mapa.get(k).n++;
     });
     const bloques = [...porDestino.entries()]
@@ -2512,15 +2614,16 @@
       const filas = bl.filas.sort((a, b) => (b.n - a.n) || (a.colegio.localeCompare(b.colegio)) || (String(a.codGru).localeCompare(String(b.codGru), undefined, { numeric: true })));
       const scrollA = el('div', 'table-scroll');
       const tA = el('table', 'ledger');
-      tA.innerHTML = `<thead><tr><th>Grupo empresario</th><th>Colegio</th><th>Provincia</th><th class="num">Pasajeros activos</th></tr></thead>`;
+      tA.innerHTML = `<thead><tr><th>Grupo empresario</th><th>Colegio</th><th>Provincia</th><th>Vendido por</th><th class="num">Pasajeros activos</th></tr></thead>`;
       const tbA = el('tbody');
       filas.forEach(f => {
         const tr = el('tr');
-        tr.innerHTML = `<td>${esc(f.codGru)}${f.nombreGru ? ' — ' + esc(f.nombreGru) : ''}</td><td>${esc(f.colegio)}</td><td>${esc(nomProv(f.provincia || state.provinciaActual))}</td><td class="num">${f.n}</td>`;
+        tr.innerHTML = `<td>${esc(f.codGru)}${f.nombreGru ? ' — ' + esc(f.nombreGru) : ''}</td><td>${esc(f.colegio)}</td><td>${esc(nomProv(f.provincia || state.provinciaActual))}</td><td>${f.vend ? `<a class="cli-link vend-link">${esc(f.vend.label)}</a>` : '<span style="color:#8A90A2;">—</span>'}</td><td class="num">${f.n}</td>`;
+        const aV = tr.querySelector('.vend-link'); if (aV) aV.addEventListener('click', () => abrirVendedor(f.vend, data, nombreHoja));
         tbA.appendChild(tr);
       });
       const trT = el('tr');
-      trT.innerHTML = `<td colspan="3"><strong>Total</strong></td><td class="num"><strong>${bl.total}</strong></td>`;
+      trT.innerHTML = `<td colspan="4"><strong>Total</strong></td><td class="num"><strong>${bl.total}</strong></td>`;
       tbA.appendChild(trT);
       tA.appendChild(tbA); scrollA.appendChild(tA); bodyAct.appendChild(scrollA);
     });
