@@ -633,7 +633,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V71</span>
+  <span class="version-badge">V72</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1903,6 +1903,27 @@
         if (d.validation) o.vals.push(d.validation); else o.sinSaldos.push({ provincia, results: d.results });
       });
     });
+    // Referencias de pago externas (números de 7+ dígitos en LEYENDA) repetidas entre todas las provincias y años.
+    // Se ignoran los reintegros (REI), que repiten a propósito la referencia del pago que revierten.
+    const occRef = [], vistoRef = new Set();
+    lista.forEach(({ provincia, results }) => Object.entries(results).forEach(([name, d]) => {
+      const tk = normalizar(name);
+      Object.values(d.rowsByCli || {}).forEach(rows => rows.forEach(row => {
+        const t = String(row.T_COMP || '').trim().toUpperCase();
+        if (t === 'REI' || row.LEYENDA == null) return;
+        const refs = new Set(String(row.LEYENDA).match(/\d{7,}/g) || []);
+        refs.forEach(ref => {
+          const kk = [provincia, tk, row.COD_CLI, t, row.N_COMP, row.FECHA_EMIS && row.FECHA_EMIS.getTime(), ref].join('|');
+          if (vistoRef.has(kk)) return; vistoRef.add(kk);
+          occRef.push({ ref, provincia, tab: tk, cod: String(row.COD_CLI).trim(), nombre: row.RAZON_SOC || '', t, nc: row.N_COMP, fecha: row.FECHA_EMIS, monto: (Number(row.HABER) || 0) || (Number(row.DEBE) || 0), ley: String(row.LEYENDA).replace(/\s+/g, ' ').trim() });
+        });
+      }));
+    }));
+    const porRef = new Map();
+    occRef.forEach(o => { if (!porRef.has(o.ref)) porRef.set(o.ref, []); porRef.get(o.ref).push(o); });
+    const refsRepetidas = [...porRef.entries()].filter(([, a]) => a.length > 1).map(([ref, occs]) => ({
+      ref, occs, otroCliente: new Set(occs.map(o => o.provincia + ':' + o.cod)).size > 1
+    })).sort((x, y) => (y.otroCliente - x.otroCliente) || x.ref.localeCompare(y.ref));
     const out = {};
     Object.keys(fus).sort((a, b) => {
       const ua = /USD/.test(a) ? 1 : 0, ub = /USD/.test(b) ? 1 : 0;
@@ -1923,7 +1944,7 @@
         o.sinSaldos.forEach(sv => sv.results.forEach(r => validation.faltaEnSaldos.push({ cod: r.cod, nombre: r.nombre, grupo: r.codGru, provincia: sv.provincia, key: r.rowKey })));
         validation.sinSaldosEn = o.sinSaldos.map(sv => sv.provincia);
       }
-      out[k] = { results: o.results, counts: o.counts, validation, moneda: o.moneda, recibosMes: o.recibosMes, rowsByCli: o.rowsByCli, duplicados: o.duplicados };
+      out[k] = { results: o.results, counts: o.counts, validation, moneda: o.moneda, recibosMes: o.recibosMes, rowsByCli: o.rowsByCli, duplicados: o.duplicados, refsRepetidas: refsRepetidas.filter(g => g.occs.some(x => x.tab === k)) };
     });
     return out;
   }
@@ -2268,6 +2289,33 @@
         tableBaja.appendChild(tbodyBaja);
         scrollBaja.appendChild(tableBaja);
         panel.appendChild(scrollBaja);
+      }
+
+      // Referencias de pago repetidas (solo con todas las provincias juntas)
+      if (data.refsRepetidas) {
+        const grupos = data.refsRepetidas;
+        panel.appendChild(el('div', 'section-title', `Referencias de pago repetidas (${grupos.length})`));
+        if (!grupos.length) {
+          panel.appendChild(el('div', 'empty-note', 'No hay referencias de pago repetidas entre todas las provincias y años.'));
+        } else {
+          const escR = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          panel.appendChild(el('div', 'field-hint', 'Cada número de referencia (7 o más dígitos en la columna LEYENDA) debería aparecer una sola vez entre todas las provincias y años. Corregí la LEYENDA en la planilla y esta sección vuelve a cero.'));
+          const scrollR = el('div', 'table-scroll');
+          const tR = el('table', 'ledger');
+          tR.innerHTML = `<thead><tr><th>Referencia</th><th>Código</th><th>Nombre</th><th>Provincia</th><th>Pestaña</th><th>Comprobante</th><th>Fecha</th><th class="num">Monto</th><th>Repetida con</th></tr></thead>`;
+          const tbR = el('tbody');
+          grupos.forEach(g => g.occs.forEach((o, i) => {
+            const otros = g.occs.filter(x => x !== o).map(x => (x.provincia === o.provincia && x.cod === o.cod) ? 'el mismo cliente (' + x.t + ' ' + (x.nc == null ? '' : x.nc) + ')' : x.cod + ' - ' + x.nombre + ' (' + nomProv(x.provincia) + ')');
+            const tr = el('tr');
+            if (i === 0) tr.style.borderTop = '2px solid var(--paper-line)';
+            tr.innerHTML = `<td><b>${escR(g.ref)}</b></td><td><a class="cli-link">${escR(o.cod)}</a></td><td>${escR(o.nombre)}</td><td>${escR(nomProv(o.provincia))}</td><td>${escR(o.tab)}</td><td>${escR(o.t)} ${escR(o.nc == null ? '' : o.nc)}</td><td>${o.fecha ? escR(fmtDate(o.fecha)) : '—'}</td><td class="num">${o.monto ? escR(fmtNum(o.monto, o.tab.indexOf('USD') >= 0 ? 'USD' : 'ARS')) : ''}</td><td>${escR(otros.join(' · '))}<div style="color:#8A90A2; font-size:11px;">${escR(o.ley)}</div></td>`;
+            const rCli = data.results.find(x => (x.rowKey || String(x.cod)) === (o.provincia + ':' + o.cod));
+            const aC = tr.querySelector('.cli-link');
+            if (rCli) aC.addEventListener('click', () => abrirDetalleCliente(rCli, data, n)); else { aC.classList.remove('cli-link'); aC.removeAttribute('class'); }
+            tbR.appendChild(tr);
+          }));
+          tR.appendChild(tbR); scrollR.appendChild(tR); panel.appendChild(scrollR);
+        }
       }
 
       // Detalle general de clientes activos (sin diferencias, sin baja, sin pendiente de validar)
