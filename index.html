@@ -358,6 +358,15 @@
   .acc-foot { margin-top: 10px; font-size: 11.5px; color: #8A90A2; }
   .acc-chip { margin-left: 16px; font-size: 12px; color: var(--graphite-soft); background: #F6F7FA; border: 1px solid var(--paper-line); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
 
+  /* ---------- Botón PDF ---------- */
+  .pdf-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 9px; border: 1px solid #E3C9C5; background: #FFF6F5; color: #B8402F; border-radius: 8px; cursor: pointer; font-size: 11.5px; font-weight: 700; font-family: inherit; line-height: 1; user-select: none; flex: none; }
+  .pdf-btn:hover { background: #FDEAE7; border-color: #D9A39B; }
+  .pdf-btn.xls { border-color: #BFDCCB; background: #F3FAF6; color: #1E7B45; }
+  .pdf-btn.xls:hover { background: #E4F4EA; border-color: #8CC3A3; }
+  .pdf-btn.busy { opacity: .55; pointer-events: none; }
+  .export-btns { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .pdf-btn svg { width: 15px; height: 15px; display: block; }
+
   /* ---------- Bloques desplegables: pasajeros activos ---------- */
   .act-block { border: 1px solid var(--paper-line); border-radius: 12px; background: #fff; margin: 0 0 10px; overflow: hidden; }
   .act-head {
@@ -619,7 +628,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V67</span>
+  <span class="version-badge">V69</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2282,7 +2291,13 @@
         activosCorrectos = sinCau.concat(conCau);
       }
       tituloActivos.textContent = `Detalle general de clientes activos (${activosCorrectos.length})`;
-      tituloBarra.appendChild(tituloActivos);
+      const tituloIzq = el('div'); tituloIzq.style.cssText = 'display:flex; align-items:center; gap:10px; flex-wrap:wrap;';
+      tituloIzq.appendChild(tituloActivos);
+      const btnPdfActivos = crearBotonPDF('button', 'Descargar el listado de clientes activos en PDF (A4)');
+      const btnXlsActivos = crearBotonXLS('button', 'Descargar el listado de clientes activos en Excel');
+      tituloIzq.appendChild(btnPdfActivos); tituloIzq.appendChild(btnXlsActivos);
+      tituloBarra.appendChild(tituloIzq);
+      let listaVisible = activosCorrectos, filtroTxt = '';
 
       // Buscador (lupa) — filtra por Grupo o Cliente, coincidencia exacta, solo en esta pestaña
       const buscadorWrap = el('div');
@@ -2316,6 +2331,7 @@
       activosWrap.appendChild(tablaContenedor);
 
       function renderTablaActivos(lista, mostrarConteoGrupo) {
+        listaVisible = lista; filtroTxt = mostrarConteoGrupo ? '' : ' - filtrado por ' + (selTipoBusqueda.value === 'grupo' ? 'grupo ' : 'cliente ') + inputBusqueda.value.trim();
         tablaContenedor.innerHTML = '';
         if (!data.validation) {
           tablaContenedor.appendChild(el('div', 'empty-note', 'Sin archivo de saldos asociado a esta pestaña — no se puede confirmar qué clientes están correctos.'));
@@ -2376,6 +2392,18 @@
       });
 
       renderTablaActivos(activosCorrectos, true);
+      const genActivos = () => {
+        const obs = (r) => r.estado === 'GANADOR SORTEO' ? 'Ganador de Sorteo' : (r.esLib && r.estado === 'DEUDA SALDADA') ? 'Con beneficios - saldo 0' : r.estado === 'SIN PAGOS' ? 'Cliente sin pagos' : r.estado === 'DEUDA SALDADA' ? 'Deuda saldada' : '';
+        const conProv = hayProv();
+        return {
+          titulo: `${n} - Detalle general de clientes activos`,
+          subtitulo: `${listaVisible.length} cliente${listaVisible.length === 1 ? '' : 's'} activo${listaVisible.length === 1 ? '' : 's'}${filtroTxt}${!conProv && state.provinciaActual ? ' - ' + nomProv(state.provinciaActual) : ''}`,
+          head: [...(conProv ? ['Provincia'] : []), 'Grupo', 'Colegio', 'Destino', 'Código', 'Nombre', 'Viajes', 'Último pago', 'CAU', 'FAC', 'Observaciones'],
+          body: listaVisible.map(r => [...(conProv ? [nomProv(r.provincia)] : []), r.codGru, r.colegio || '-', r.destino || '-', r.cod, r.nombre || '', r.viajes, r.ultimoPago ? fmtDate(r.ultimoPago) : '-', (r.cauMonto || 0) > 0 ? 'Sí' : 'No', r.tieneFacActivo ? 'Sí' : 'No', obs(r)]),
+          horizontal: true, derecha: [conProv ? 6 : 5], archivo: `${n} detalle clientes activos`, hoja: 'Clientes activos'
+        };
+      };
+      conectarPDF(btnPdfActivos, genActivos); conectarXLS(btnXlsActivos, genActivos);
       panel.appendChild(activosWrap);
 
       panel.appendChild(buildDashboard(data, n));
@@ -2588,6 +2616,99 @@
     pintar();
   }
 
+  // ---------- Descarga en PDF (A4) ----------
+  const ICONO_PDF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 16.5v-3h1.3a1 1 0 0 1 0 2H8.5M12.3 13.5v3h.9a1.5 1.5 0 0 0 0-3zM16.8 16.5v-3h1.7M16.8 15h1.3" stroke-width="1.2"/></svg>';
+  const LIBS_PDF = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'];
+  let promesaPDF = null;
+  function cargarScriptPDF(src) { return new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => ko(new Error('No se pudo cargar ' + src)); document.head.appendChild(sc); }); }
+  function cargarLibsPDF() {
+    if (window.jspdf && window.jspdf.jsPDF && (new window.jspdf.jsPDF()).autoTable) return Promise.resolve();
+    if (!promesaPDF) promesaPDF = cargarScriptPDF(LIBS_PDF[0]).then(() => cargarScriptPDF(LIBS_PDF[1])).catch(e => { promesaPDF = null; throw e; });
+    return promesaPDF;
+  }
+  const ICONO_XLS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 12.5l4 5M12.5 12.5l-4 5" stroke-width="1.5"/></svg>';
+  function crearBotonXLS(tag, titulo) {
+    const b = crearBotonPDF(tag, titulo || 'Descargar en Excel');
+    b.classList.add('xls'); b.innerHTML = ICONO_XLS + '<span>Excel</span>'; return b;
+  }
+  function conectarXLS(btn, gen) {
+    const accion = (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      if (btn.classList.contains('busy')) return;
+      try {
+        if (typeof XLSX === 'undefined') throw new Error('No se cargó la librería de Excel. Revisá tu conexión y recargá la página.');
+        const o = gen(); const limpio = (t) => String(t == null ? '' : t);
+        const filas = [[o.titulo], [o.subtitulo || ''], [], o.head, ...o.body.map(f => f.map(v => (typeof v === 'string' && /^[1-9]\d{0,14}$/.test(v)) ? Number(v) : v)), ...(o.foot ? [o.foot] : [])];
+        const ws = XLSX.utils.aoa_to_sheet(filas);
+        const anchos = o.head.map((h, i) => ({ wch: Math.min(60, Math.max(String(h).length, ...o.body.map(f => limpio(f[i]).length), o.foot ? limpio(o.foot[i]).length : 0) + 2) }));
+        ws['!cols'] = anchos;
+        const wb = XLSX.utils.book_new();
+        const hoja = limpio(o.hoja || 'Listado').replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31);
+        XLSX.utils.book_append_sheet(wb, ws, hoja);
+        const ahora = new Date(), p2 = (x) => String(x).padStart(2, '0');
+        const slug = limpio(o.archivo || o.titulo).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+        XLSX.writeFile(wb, slug + '_' + ahora.getFullYear() + p2(ahora.getMonth() + 1) + p2(ahora.getDate()) + '.xlsx');
+      } catch (e) { alert('No se pudo generar el Excel.\n(' + e.message + ')'); }
+    };
+    btn.addEventListener('click', accion);
+    btn.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') accion(ev); });
+  }
+  function crearBotonPDF(tag, titulo) {
+    const b = el(tag, 'pdf-btn', ICONO_PDF + '<span>PDF</span>');
+    b.title = titulo || 'Descargar en PDF (A4)'; b.setAttribute('aria-label', b.title);
+    if (tag !== 'button') { b.setAttribute('role', 'button'); b.tabIndex = 0; } else b.type = 'button';
+    return b;
+  }
+  // Conecta un botón con un generador: gen() devuelve {titulo, subtitulo, head, body, foot, horizontal, derecha:[índices], archivo}
+  function conectarPDF(btn, gen) {
+    const accion = (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      if (btn.classList.contains('busy')) return;
+      btn.classList.add('busy');
+      cargarLibsPDF().then(() => generarPDF(gen()))
+        .catch(e => { alert('No se pudo generar el PDF. Revisá tu conexión e intentá de nuevo.\n(' + e.message + ')'); })
+        .then(() => btn.classList.remove('busy'));
+    };
+    btn.addEventListener('click', accion);
+    btn.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') accion(ev); });
+  }
+  function generarPDF(o) {
+    const limpio = (t) => String(t == null ? '' : t).replace(/[\u2013\u2014]/g, '-').replace(/\u2713/g, 'Sí').replace(/\u2717/g, 'No');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: o.horizontal ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+    const acento = [51, 71, 184];
+    const derecha = o.derecha || {};
+    const colEstilos = {}; (o.derecha || []).forEach(i => { colEstilos[i] = { halign: 'right' }; });
+    doc.autoTable({
+      head: [o.head.map(limpio)], body: o.body.map(f => f.map(limpio)), foot: o.foot ? [o.foot.map(limpio)] : undefined,
+      startY: 30, margin: { top: 30, left: M, right: M, bottom: 16 },
+      styles: { font: 'helvetica', fontSize: o.horizontal ? 7.5 : 8.5, cellPadding: 1.8, overflow: 'linebreak', textColor: [30, 34, 48], lineColor: [226, 230, 240], lineWidth: 0.1 },
+      headStyles: { fillColor: acento, textColor: 255, fontStyle: 'bold' },
+      footStyles: { fillColor: [238, 241, 251], textColor: [30, 34, 48], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [247, 248, 252] },
+      columnStyles: colEstilos, showFoot: 'lastPage',
+      didParseCell: (d) => { if (d.section !== 'body' && (o.derecha || []).indexOf(d.column.index) >= 0) d.cell.styles.halign = 'right'; },
+      didDrawPage: () => {
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(30, 34, 48);
+        doc.text(doc.splitTextToSize(limpio(o.titulo), W - 2 * M).slice(0, 2), M, 14);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 116, 135);
+        doc.text(limpio(o.subtitulo || ''), M, 24);
+        doc.setDrawColor(acento[0], acento[1], acento[2]); doc.setLineWidth(0.5); doc.line(M, 27, W - M, 27);
+      }
+    });
+    const ahora = new Date(), p2 = (x) => String(x).padStart(2, '0');
+    const fecha = `${p2(ahora.getDate())}/${p2(ahora.getMonth() + 1)}/${ahora.getFullYear()} ${p2(ahora.getHours())}:${p2(ahora.getMinutes())}`;
+    const n = doc.getNumberOfPages();
+    for (let i = 1; i <= n; i++) {
+      doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(130, 136, 155);
+      doc.text('Lecfer - Control de Cuentas - generado el ' + fecha, M, H - 8);
+      doc.text('Página ' + i + ' de ' + n, W - M, H - 8, { align: 'right' });
+    }
+    const slug = limpio(o.archivo || o.titulo).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+    doc.save(slug + '_' + ahora.getFullYear() + p2(ahora.getMonth() + 1) + p2(ahora.getDate()) + '.pdf');
+  }
+
   // Orden de las pestañas: por año y, dentro de cada año, PESOS y luego USD.
   function anioDeTab(n) { const m = String(n).match(/(\d{4})/); return m ? m[1] : null; }
   function ordenarTabs(names) {
@@ -2634,6 +2755,7 @@
       const bloqueAct = el('div', 'act-block');
       const headAct = el('button', 'act-head'); headAct.type = 'button'; headAct.setAttribute('aria-expanded', 'false');
       headAct.innerHTML = `<span class="act-chev">▸</span><span class="act-title">${esc(nombreHoja || '')} - Pasajeros activos por colegio - ${esc(bl.d)}</span><span class="act-count"><b>${bl.total}</b> pasajero${bl.total === 1 ? '' : 's'}</span>`;
+      const btnPdfBl = crearBotonPDF('span', 'Descargar este listado en PDF (A4)'); const btnXlsBl = crearBotonXLS('span', 'Descargar este listado en Excel'); const grpBtn = el('span', 'export-btns'); grpBtn.appendChild(btnPdfBl); grpBtn.appendChild(btnXlsBl); headAct.appendChild(grpBtn);
       const bodyAct = el('div', 'act-body');
       headAct.addEventListener('click', () => {
         const abierto = bloqueAct.classList.toggle('open');
@@ -2641,6 +2763,14 @@
       });
       bloqueAct.appendChild(headAct); bloqueAct.appendChild(bodyAct); wrap.appendChild(bloqueAct);
       const filas = bl.filas.sort((a, b) => (b.n - a.n) || (a.colegio.localeCompare(b.colegio)) || (String(a.codGru).localeCompare(String(b.codGru), undefined, { numeric: true })));
+      const genBl = () => ({
+        titulo: `${nombreHoja || ''} - Pasajeros activos por colegio - ${bl.d}`,
+        subtitulo: `${bl.total} pasajero${bl.total === 1 ? '' : 's'} activo${bl.total === 1 ? '' : 's'} en ${filas.length} grupo${filas.length === 1 ? '' : 's'}`,
+        head: ['Grupo empresario', 'Colegio', 'Provincia', 'Vendido por', 'Pasajeros activos'],
+        body: filas.map(f => [f.codGru + (f.nombreGru ? ' - ' + f.nombreGru : ''), f.colegio, nomProv(f.provincia || state.provinciaActual), f.vend ? f.vend.label : '-', f.n]),
+        foot: ['Total', '', '', '', bl.total], horizontal: false, derecha: [4], archivo: `${nombreHoja || ''} pasajeros activos ${bl.d}`, hoja: String(bl.d)
+      });
+      conectarPDF(btnPdfBl, genBl); conectarXLS(btnXlsBl, genBl);
       const scrollA = el('div', 'table-scroll');
       const tA = el('table', 'ledger');
       tA.innerHTML = `<thead><tr><th>Grupo empresario</th><th>Colegio</th><th>Provincia</th><th>Vendido por</th><th class="num">Pasajeros activos</th></tr></thead>`;
