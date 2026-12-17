@@ -358,6 +358,9 @@
   .acc-foot { margin-top: 10px; font-size: 11.5px; color: #8A90A2; }
   .acc-chip { margin-left: 16px; font-size: 12px; color: var(--graphite-soft); background: #F6F7FA; border: 1px solid var(--paper-line); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
 
+  .grp-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .grp-title-row h2 { margin: 0; }
+
   /* ---------- Botón PDF ---------- */
   .pdf-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 9px; border: 1px solid #E3C9C5; background: #FFF6F5; color: #B8402F; border-radius: 8px; cursor: pointer; font-size: 11.5px; font-weight: 700; font-family: inherit; line-height: 1; user-select: none; flex: none; }
   .pdf-btn:hover { background: #FDEAE7; border-color: #D9A39B; }
@@ -612,6 +615,8 @@
   .det-kpi b { font-weight: 400 !important; font-size: 22px !important; }
   .det-body th { background: #fff !important; color: var(--graphite-soft); }
   .det-body td { border-bottom-color: #F0F2F6 !important; }
+  /* Encabezado fijo de las tablas con scroll: fondo opaco para que las filas no se superpongan */
+  .table-scroll table.ledger thead th { background: #fff !important; position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 var(--paper-line); }
 </style>
 </head>
 <body class="acc-locked">
@@ -628,7 +633,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V69</span>
+  <span class="version-badge">V71</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2559,7 +2564,7 @@
     ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
       <button class="grp-back" type="button">← Volver</button>
       <div class="grp-title">
-        <h2>${esc(r0.colegio || '—')}</h2>
+        <div class="grp-title-row"><h2>${esc(r0.colegio || '—')}</h2><span class="export-btns" id="grp-exp"></span></div>
         <div class="grp-sub">Grupo ${esc(r0.codGru)}${r0.nombreGru ? ' — ' + esc(r0.nombreGru) : ''}</div>
         <div class="det-chips">
           ${hayProv() && r0.provincia ? `<span class="det-chip"><b>Provincia:</b> ${esc(nomProv(r0.provincia))}</span>` : ''}
@@ -2603,7 +2608,7 @@
     const pintar = () => {
       const conTodos = chk.checked;
       const filas = (conTodos ? todos : activos).slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
-      ov.querySelector('#grp-count').textContent = filas.length;
+      ov.__filas = filas; ov.querySelector('#grp-count').textContent = filas.length;
       ov.querySelector('#grp-thead').innerHTML = `<th class="num">N°</th><th>N° cliente</th><th>Nombre completo</th><th>DNI</th><th>Último pago registrado</th>${conTodos ? '<th>Estado</th>' : ''}`;
       ov.querySelector('#grp-tbody').innerHTML = filas.map((r, i) => `<tr>
         <td class="num">${i + 1}</td><td><a class="cli-link" data-cod="${esc(r.cod)}">${esc(r.cod)}</a></td><td><a class="cli-link" data-cod="${esc(r.cod)}">${esc(r.nombre)}</a></td>
@@ -2612,6 +2617,28 @@
         || `<tr><td colspan="6" style="text-align:center; color:#8A90A2; padding:16px;">No hay pasajeros para mostrar.</td></tr>`;
       ov.querySelectorAll('#grp-tbody .cli-link').forEach((a, i) => a.addEventListener('click', () => abrirDetalleCliente(filas[Math.floor(i / 2)], data, nombreHoja)));
     };
+    const btnPdfG = crearBotonPDF('button', 'Descargar este listado en PDF (A4)'), btnXlsG = crearBotonXLS('button', 'Descargar este listado en Excel');
+    ov.querySelector('#grp-exp').appendChild(btnPdfG); ov.querySelector('#grp-exp').appendChild(btnXlsG);
+    const genGrupo = () => {
+      const filas = ov.__filas || [], conTodos = chk.checked;
+      const txt = (t) => lineas(t).join('\n') || '-';
+      const info = [
+        ['Grupo empresario', String(r0.codGru) + (r0.nombreGru ? ' - ' + r0.nombreGru : '')],
+        ...(hayProv() && r0.provincia ? [['Provincia', nomProv(r0.provincia)]] : []),
+        ['Destino', r0.destino || '-'], ['Año de viaje', anio], ['Moneda', moneda === 'USD' ? 'USD (dólares)' : 'Pesos'],
+        ['Seña', senaDef ? fmtNum(senaDef, moneda) : '-'], ['Pago mínimo mensual', cuotaDef ? fmtNum(cuotaDef, moneda) : '-'],
+        ['Grupo con beneficios', r0.esLib ? 'Sí' : 'No'], ['Vendido por', vendGrp ? vendGrp.label : '-'],
+        ['Condición (texto completo)', txt(cg.condicion)], ['Excepciones', txt(cg.excepciones)]
+      ];
+      return {
+        titulo: `${r0.colegio || '-'} - Grupo ${r0.codGru}`,
+        subtitulo: `${nombreHoja} - ${filas.length} pasajero${filas.length === 1 ? '' : 's'}${conTodos ? ' (incluye dados de baja y otros estados)' : ' activos'}`,
+        info, head: ['N°', 'N° cliente', 'Nombre completo', 'DNI', 'Último pago registrado', ...(conTodos ? ['Estado'] : [])],
+        body: filas.map((r, i) => [i + 1, r.cod, r.nombre || '', dniDe(r.cod) || 'no registrado', r.ultimoPago ? fmtDate(r.ultimoPago) : '-', ...(conTodos ? [r.estado || ''] : [])]),
+        horizontal: false, derecha: [0], archivo: `${nombreHoja} grupo ${r0.codGru} ${r0.colegio || ''}`, hoja: 'Pasajeros'
+      };
+    };
+    conectarPDF(btnPdfG, genGrupo); conectarXLS(btnXlsG, genGrupo);
     chk.addEventListener('change', pintar);
     pintar();
   }
@@ -2638,9 +2665,10 @@
       try {
         if (typeof XLSX === 'undefined') throw new Error('No se cargó la librería de Excel. Revisá tu conexión y recargá la página.');
         const o = gen(); const limpio = (t) => String(t == null ? '' : t);
-        const filas = [[o.titulo], [o.subtitulo || ''], [], o.head, ...o.body.map(f => f.map(v => (typeof v === 'string' && /^[1-9]\d{0,14}$/.test(v)) ? Number(v) : v)), ...(o.foot ? [o.foot] : [])];
+        const filas = [[o.titulo], [o.subtitulo || ''], [], ...(o.info ? [...o.info.map(f => [f[0], String(f[1]).replace(/\n/g, ' | ')]), []] : []), o.head, ...o.body.map(f => f.map(v => (typeof v === 'string' && /^[1-9]\d{0,14}$/.test(v)) ? Number(v) : v)), ...(o.foot ? [o.foot] : [])];
         const ws = XLSX.utils.aoa_to_sheet(filas);
         const anchos = o.head.map((h, i) => ({ wch: Math.min(60, Math.max(String(h).length, ...o.body.map(f => limpio(f[i]).length), o.foot ? limpio(o.foot[i]).length : 0) + 2) }));
+        if (o.info) anchos[0].wch = Math.max(anchos[0].wch, 30);
         ws['!cols'] = anchos;
         const wb = XLSX.utils.book_new();
         const hoja = limpio(o.hoja || 'Listado').replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31);
@@ -2680,22 +2708,32 @@
     const acento = [51, 71, 184];
     const derecha = o.derecha || {};
     const colEstilos = {}; (o.derecha || []).forEach(i => { colEstilos[i] = { halign: 'right' }; });
+    const estiloBase = { font: 'helvetica', fontSize: o.horizontal ? 7.5 : 8.5, cellPadding: 1.8, overflow: 'linebreak', textColor: [30, 34, 48], lineColor: [226, 230, 240], lineWidth: 0.1 };
+    const cabecera = () => {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(30, 34, 48);
+      doc.text(doc.splitTextToSize(limpio(o.titulo), W - 2 * M).slice(0, 2), M, 14);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 116, 135);
+      doc.text(limpio(o.subtitulo || ''), M, 24);
+      doc.setDrawColor(acento[0], acento[1], acento[2]); doc.setLineWidth(0.5); doc.line(M, 27, W - M, 27);
+    };
+    let yIni = 30;
+    if (o.info && o.info.length) {
+      doc.autoTable({
+        body: o.info.map(f => [limpio(f[0]), limpio(f[1])]), startY: 30, margin: { top: 30, left: M, right: M, bottom: 16 }, theme: 'grid',
+        styles: estiloBase, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 48, fillColor: [238, 241, 251] } }, didDrawPage: cabecera
+      });
+      yIni = doc.lastAutoTable.finalY + 6;
+    }
     doc.autoTable({
       head: [o.head.map(limpio)], body: o.body.map(f => f.map(limpio)), foot: o.foot ? [o.foot.map(limpio)] : undefined,
-      startY: 30, margin: { top: 30, left: M, right: M, bottom: 16 },
-      styles: { font: 'helvetica', fontSize: o.horizontal ? 7.5 : 8.5, cellPadding: 1.8, overflow: 'linebreak', textColor: [30, 34, 48], lineColor: [226, 230, 240], lineWidth: 0.1 },
+      startY: yIni, margin: { top: 30, left: M, right: M, bottom: 16 },
+      styles: estiloBase,
       headStyles: { fillColor: acento, textColor: 255, fontStyle: 'bold' },
       footStyles: { fillColor: [238, 241, 251], textColor: [30, 34, 48], fontStyle: 'bold' },
       alternateRowStyles: { fillColor: [247, 248, 252] },
       columnStyles: colEstilos, showFoot: 'lastPage',
       didParseCell: (d) => { if (d.section !== 'body' && (o.derecha || []).indexOf(d.column.index) >= 0) d.cell.styles.halign = 'right'; },
-      didDrawPage: () => {
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(30, 34, 48);
-        doc.text(doc.splitTextToSize(limpio(o.titulo), W - 2 * M).slice(0, 2), M, 14);
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 116, 135);
-        doc.text(limpio(o.subtitulo || ''), M, 24);
-        doc.setDrawColor(acento[0], acento[1], acento[2]); doc.setLineWidth(0.5); doc.line(M, 27, W - M, 27);
-      }
+      didDrawPage: cabecera
     });
     const ahora = new Date(), p2 = (x) => String(x).padStart(2, '0');
     const fecha = `${p2(ahora.getDate())}/${p2(ahora.getMonth() + 1)}/${ahora.getFullYear()} ${p2(ahora.getHours())}:${p2(ahora.getMinutes())}`;
@@ -2755,7 +2793,6 @@
       const bloqueAct = el('div', 'act-block');
       const headAct = el('button', 'act-head'); headAct.type = 'button'; headAct.setAttribute('aria-expanded', 'false');
       headAct.innerHTML = `<span class="act-chev">▸</span><span class="act-title">${esc(nombreHoja || '')} - Pasajeros activos por colegio - ${esc(bl.d)}</span><span class="act-count"><b>${bl.total}</b> pasajero${bl.total === 1 ? '' : 's'}</span>`;
-      const btnPdfBl = crearBotonPDF('span', 'Descargar este listado en PDF (A4)'); const btnXlsBl = crearBotonXLS('span', 'Descargar este listado en Excel'); const grpBtn = el('span', 'export-btns'); grpBtn.appendChild(btnPdfBl); grpBtn.appendChild(btnXlsBl); headAct.appendChild(grpBtn);
       const bodyAct = el('div', 'act-body');
       headAct.addEventListener('click', () => {
         const abierto = bloqueAct.classList.toggle('open');
@@ -2763,14 +2800,6 @@
       });
       bloqueAct.appendChild(headAct); bloqueAct.appendChild(bodyAct); wrap.appendChild(bloqueAct);
       const filas = bl.filas.sort((a, b) => (b.n - a.n) || (a.colegio.localeCompare(b.colegio)) || (String(a.codGru).localeCompare(String(b.codGru), undefined, { numeric: true })));
-      const genBl = () => ({
-        titulo: `${nombreHoja || ''} - Pasajeros activos por colegio - ${bl.d}`,
-        subtitulo: `${bl.total} pasajero${bl.total === 1 ? '' : 's'} activo${bl.total === 1 ? '' : 's'} en ${filas.length} grupo${filas.length === 1 ? '' : 's'}`,
-        head: ['Grupo empresario', 'Colegio', 'Provincia', 'Vendido por', 'Pasajeros activos'],
-        body: filas.map(f => [f.codGru + (f.nombreGru ? ' - ' + f.nombreGru : ''), f.colegio, nomProv(f.provincia || state.provinciaActual), f.vend ? f.vend.label : '-', f.n]),
-        foot: ['Total', '', '', '', bl.total], horizontal: false, derecha: [4], archivo: `${nombreHoja || ''} pasajeros activos ${bl.d}`, hoja: String(bl.d)
-      });
-      conectarPDF(btnPdfBl, genBl); conectarXLS(btnXlsBl, genBl);
       const scrollA = el('div', 'table-scroll');
       const tA = el('table', 'ledger');
       tA.innerHTML = `<thead><tr><th>Grupo empresario</th><th>Colegio</th><th>Provincia</th><th>Vendido por</th><th class="num">Pasajeros activos</th></tr></thead>`;
