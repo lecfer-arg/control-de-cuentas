@@ -255,7 +255,7 @@
   .det-close { position: absolute; top: 10px; right: 14px; border: none; background: none; font-size: 22px; cursor: pointer; color: #555; }
   .det-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .det-chip { background: #fff; border: 1px solid #D5D9E2; border-radius: 12px; padding: 2px 10px; font-size: 12px; }
-  .det-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 12px 20px; }
+  .det-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 12px 20px; }
   .det-kpi { background: #fff; border: 1px solid #E4E7EE; border-radius: 3px; padding: 8px 12px; }
   .det-kpi small { display: block; color: #777; text-transform: uppercase; font-size: 10.5px; letter-spacing: .04em; }
   .det-kpi b { font-size: 18px; font-family: 'Nunito Sans', 'Nunito Sans', 'Inter', sans-serif; }
@@ -613,6 +613,8 @@
   .det-chip { border-color: var(--paper-line) !important; background: #F6F7FA !important; }
   .det-kpi { border-radius: 12px !important; border-color: var(--paper-line) !important; }
   .det-kpi b { font-weight: 400 !important; font-size: 22px !important; }
+  .det-kpi b.kpi-saldo { color: #C62F2F !important; }
+  .det-kpi b.kpi-abonado { color: #2646C7 !important; }
   .det-body th { background: #fff !important; color: var(--graphite-soft); }
   .det-body td { border-bottom-color: #F0F2F6 !important; }
   /* Encabezado fijo de las tablas con scroll: fondo opaco para que las filas no se superpongan */
@@ -633,7 +635,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V72</span>
+  <span class="version-badge">V73</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2485,6 +2487,13 @@
     const ultima = filas.length ? filas[filas.length - 1] : null;
     const totD = filas.reduce((a, x) => a + (x.DEBE || 0), 0), totH = filas.reduce((a, x) => a + (x.HABER || 0), 0);
     const saldoActual = ultima && isFinite(ultima.SALDO) && ultima.SALDO !== 0 ? ultima.SALDO : (totD - totH);
+    // Total abonado: suma de los pagos (REC/RSC, columna Haber) menos los reintegros (REI, columna Debe)
+    const totalAbonado = filas.reduce((a, x) => {
+      const t = String(x.T_COMP || '').trim().toUpperCase();
+      if (t === 'REC' || t === 'RSC') return a + (x.HABER || 0);
+      if (t === 'REI') return a - (x.DEBE || 0);
+      return a;
+    }, 0);
     const fmtM = (v) => (v ? esc(fmtNum(v, moneda)) : '');
 
     const ov = document.createElement('div');
@@ -2505,7 +2514,8 @@
         </div>
       </div>
       <div class="det-kpis">
-        <div class="det-kpi"><small>Saldo actual</small><b>${esc(fmtNum(saldoActual, moneda))}</b></div>
+        <div class="det-kpi"><small>Saldo actual</small><b class="kpi-saldo">${esc(fmtNum(saldoActual, moneda))}</b></div>
+        <div class="det-kpi"><small>Total abonado</small><b class="kpi-abonado">${esc(fmtNum(totalAbonado, moneda))}</b></div>
         <div class="det-kpi"><small>Seña</small><b>${(r.senaMin || r.cuotaMin) ? esc(fmtNum(r.senaMin || r.cuotaMin, moneda)) : '—'}</b></div>
         <div class="det-kpi"><small>Pago mínimo mensual</small><b>${r.cuotaMin ? esc(fmtNum(r.cuotaMin, moneda)) : '—'}</b></div>
       </div>
