@@ -361,6 +361,8 @@
   .grp-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .grp-title-row h2 { margin: 0; }
 
+  .privacy-foot { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 12px; color: var(--graphite-soft); margin: 6px 0 70px; }
+  .privacy-foot .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--stamp-teal); box-shadow: 0 0 0 3px rgba(63,163,132,.18); }
   /* ---------- Buscador global (TODAS) ---------- */
   .topbar { overflow: visible !important; z-index: 60; }
   .gs-wrap { position: relative; margin-left: auto; display: none; align-items: center; }
@@ -655,7 +657,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V75</span>
+  <span class="version-badge">V76</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -664,7 +666,6 @@
         <p>Control de clientes por sucursal</p>
       </div>
     </div>
-    <div class="privacy-note"><span class="dot"></span> Todo el análisis corre en tu navegador — los archivos no se envían a ningún servidor</div>
     <div class="gs-wrap" id="gs-wrap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="gs-input" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar en todo: nombre, DNI, cliente, colegio, grupo…" aria-label="Buscar en todas las provincias">
@@ -710,6 +711,7 @@
   <div id="resultados" style="margin-top:30px; display:none;"></div>
 
   <div class="footnote">Herramienta de uso interno · el archivo descargable incluye todas las columnas del análisis (sin colores) · para el informe con formato completo y colores, pedilo por chat.</div>
+  <div class="privacy-foot"><span class="dot"></span> Todo el análisis corre en tu navegador — los archivos no se envían a ningún servidor</div>
 </div>
 
 <script>
