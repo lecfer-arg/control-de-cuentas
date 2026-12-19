@@ -363,6 +363,19 @@
 
   .privacy-foot { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 12px; color: var(--graphite-soft); margin: 6px 0 70px; }
   .privacy-foot .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--stamp-teal); box-shadow: 0 0 0 3px rgba(63,163,132,.18); }
+  /* ---------- Copiar / ajuste en el detalle de cliente ---------- */
+  .cp-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; margin-left: 4px; border: none; background: none; color: #8A90A2; border-radius: 6px; cursor: pointer; vertical-align: -5px; }
+  .cp-btn:hover { background: #EEF1FB; color: #3347B8; }
+  .cp-btn svg { width: 14px; height: 14px; display: block; }
+  .cp-btn.ok { color: #1E7B45; background: #E4F4EA; }
+  .det-kpi { position: relative; }
+  .det-kpi .cp-btn { position: absolute; top: 8px; right: 8px; margin: 0; }
+  .det-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-right: 40px; }
+  .det-titlerow h2 { margin: 0; }
+  .det-adj { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid #D5DBF3; background: #F3F5FD; color: #3347B8; border-radius: 8px; font-size: 12.5px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+  .det-adj:hover { background: #E6EAFB; border-color: #AEB9EB; }
+  .det-adj svg { width: 15px; height: 15px; }
+
   /* ---------- Buscador global (TODAS) ---------- */
   .topbar { overflow: visible !important; z-index: 60; }
   .gs-wrap { position: relative; margin-left: auto; display: none; align-items: center; }
@@ -657,7 +670,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V76</span>
+  <span class="version-badge">V78</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2608,6 +2621,34 @@
 
 
   // ---------- Detalle de cuenta de un cliente (panel lateral) ----------
+  const WA_AJUSTES = '5493814762981';
+  function urlAjusteWhatsApp(r) {
+    const prov = nomProv(r.provincia || state.provinciaActual);
+    const msg = `Mandar mensaje a Natalia, Joaquin y Nicole: El cliente N° ${String(r.cod).trim()}, ${r.nombre || ''}, de la provincia de ${prov}, se debe ajustar lo siguiente: `;
+    return 'https://wa.me/' + WA_AJUSTES + '?text=' + encodeURIComponent(msg);
+  }
+  const ICONO_COPIAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  const ICONO_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const ICONO_LAPIZ = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+  function copiarTexto(txt) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(txt);
+    return new Promise((ok, ko) => {
+      try { const ta = document.createElement('textarea'); ta.value = txt; ta.style.cssText = 'position:fixed;left:-9999px;top:0;'; document.body.appendChild(ta); ta.select(); const r = document.execCommand('copy'); document.body.removeChild(ta); r ? ok() : ko(new Error('copy')); } catch (e) { ko(e); }
+    });
+  }
+  function btnCopiar(valor, rotulo) {
+    const v = String(valor == null ? '' : valor).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    return `<button type="button" class="cp-btn" data-copy="${v}" title="Copiar ${rotulo}" aria-label="Copiar ${rotulo}">${ICONO_COPIAR}</button>`;
+  }
+  function activarCopiar(raiz) {
+    raiz.querySelectorAll('.cp-btn').forEach(b => b.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      copiarTexto(b.dataset.copy).then(() => {
+        b.classList.add('ok'); b.innerHTML = ICONO_OK; const t0 = b.title; b.title = '¡Copiado!';
+        setTimeout(() => { b.classList.remove('ok'); b.innerHTML = ICONO_COPIAR; b.title = t0; }, 1300);
+      }).catch(() => { alert('No se pudo copiar automáticamente. Seleccioná el texto y copialo con Ctrl+C.'); });
+    }));
+  }
   function abrirDetalleCliente(r, data, nombreHoja) {
     const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const moneda = data.moneda;
@@ -2631,9 +2672,9 @@
     ov.innerHTML = `<div class="det-panel" role="dialog" aria-modal="true">
       <div class="det-head">
         <button class="det-close" type="button" aria-label="Cerrar">✕</button>
-        <h2>${esc(r.nombre)}</h2>
-        <div style="font-size:15px; margin:2px 0 4px;"><b>DNI:</b> <span style="font-family:'Nunito Sans',sans-serif; font-weight:700; letter-spacing:.02em;">${esc(state.dniPorCliente.get(String(r.cod).trim()) || 'no registrado')}</span></div>
-        <div style="font-size:13px; color:#555;">Cliente ${esc(r.cod)} · Grupo ${esc(r.codGru)}${r.nombreGru ? ' — ' + esc(r.nombreGru) : ''}</div>
+        <div class="det-titlerow"><h2>${esc(r.nombre)}${btnCopiar(r.nombre, 'nombre del cliente')}</h2><a class="det-adj" id="det-adj" target="_blank" rel="noopener noreferrer" href="${esc(urlAjusteWhatsApp(r))}" title="Enviar una observación o ajuste de este cliente por WhatsApp">${ICONO_LAPIZ}<span>Observación / ajuste</span></a></div>
+        <div style="font-size:15px; margin:2px 0 4px;"><b>DNI:</b> <span style="font-family:'Nunito Sans',sans-serif; font-weight:700; letter-spacing:.02em;">${esc(state.dniPorCliente.get(String(r.cod).trim()) || 'no registrado')}</span>${state.dniPorCliente.get(String(r.cod).trim()) ? btnCopiar(state.dniPorCliente.get(String(r.cod).trim()), 'DNI') : ''}</div>
+        <div style="font-size:13px; color:#555;">Cliente ${esc(r.cod)}${btnCopiar(String(r.cod).trim(), 'número de cliente')} · Grupo ${esc(r.codGru)}${btnCopiar(r.codGru, 'código de grupo')}${r.nombreGru ? ' — ' + esc(r.nombreGru) + btnCopiar(r.nombreGru, 'nombre del grupo empresario') : ''}</div>
         <div class="det-chips">
           ${hayProv() && r.provincia ? `<span class="det-chip"><b>Provincia:</b> ${esc(nomProv(r.provincia))}</span>` : ''}
           <span class="det-chip"><b>Colegio:</b> ${esc(r.colegio || '—')}</span>
@@ -2644,8 +2685,8 @@
         </div>
       </div>
       <div class="det-kpis">
-        <div class="det-kpi"><small>Saldo actual</small><b class="kpi-saldo">${esc(fmtNum(saldoActual, moneda))}</b></div>
-        <div class="det-kpi"><small>Total abonado</small><b class="kpi-abonado">${esc(fmtNum(totalAbonado, moneda))}</b></div>
+        <div class="det-kpi"><small>Saldo actual</small><b class="kpi-saldo">${esc(fmtNum(saldoActual, moneda))}</b>${btnCopiar(fmtNum(saldoActual, moneda), 'saldo actual')}</div>
+        <div class="det-kpi"><small>Total abonado</small><b class="kpi-abonado">${esc(fmtNum(totalAbonado, moneda))}</b>${btnCopiar(fmtNum(totalAbonado, moneda), 'total abonado')}</div>
         <div class="det-kpi"><small>Seña</small><b>${(r.senaMin || r.cuotaMin) ? esc(fmtNum(r.senaMin || r.cuotaMin, moneda)) : '—'}</b></div>
         <div class="det-kpi"><small>Pago mínimo mensual</small><b>${r.cuotaMin ? esc(fmtNum(r.cuotaMin, moneda)) : '—'}</b></div>
       </div>
@@ -2657,7 +2698,7 @@
       <div class="det-body"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>N° comp.</th><th class="num">Debe</th><th class="num">Haber</th><th class="num">Saldo</th><th>Leyenda</th></tr></thead><tbody id="det-tbody"></tbody></table></div>
       <div class="det-foot">ESTE DETALLE ES UNA GUIA RAPIDA DEL ESTADO DEL CLIENTE. PUEDE TENER ERRORES. SI EXISTE ALGUNA DUDA O VES ALGO INCORRECTO, POR FAVOR, CHEQUEAR EN TANGO</div>
     </div>`;
-    document.body.appendChild(ov);
+    document.body.appendChild(ov); activarCopiar(ov);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const cerrar = () => { ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', onKey); };
