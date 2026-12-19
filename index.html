@@ -361,6 +361,24 @@
   .grp-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .grp-title-row h2 { margin: 0; }
 
+  /* ---------- Buscador global (TODAS) ---------- */
+  .topbar { overflow: visible !important; z-index: 60; }
+  .gs-wrap { position: relative; margin-left: auto; display: none; align-items: center; }
+  .gs-wrap.on { display: flex; }
+  .gs-wrap svg { position: absolute; left: 11px; width: 16px; height: 16px; color: #8A90A2; pointer-events: none; }
+  #gs-input { width: 330px; max-width: 42vw; box-sizing: border-box; padding: 9px 12px 9px 34px; border: 1px solid #DADFE8; border-radius: 10px; background: #F6F7FA; font-family: inherit; font-size: 13.5px; color: var(--ink); }
+  #gs-input:focus { outline: 2px solid #C7D0F5; background: #fff; border-color: var(--pine); }
+  .gs-res { position: absolute; right: 0; top: calc(100% + 8px); width: min(660px, 92vw); max-height: 72vh; overflow: auto; background: #fff; border: 1px solid var(--paper-line); border-radius: 12px; box-shadow: var(--shadow-lg); z-index: 1500; display: none; padding: 6px 0 8px; }
+  .gs-res.on { display: block; }
+  .gs-sec { padding: 10px 16px 4px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: #8A90A2; font-weight: 700; }
+  .gs-item { display: block; width: 100%; text-align: left; background: none; border: none; padding: 8px 16px; cursor: pointer; font-family: inherit; color: var(--ink); }
+  .gs-item:hover, .gs-item:focus { background: #F1F3FB; outline: none; }
+  .gs-item b { font-size: 13.5px; }
+  .gs-item small { display: block; color: #7A8196; font-size: 11.5px; margin-top: 2px; }
+  .gs-vacio, .gs-mas { padding: 12px 16px; color: #7A8196; font-size: 12.5px; }
+  .gs-tag { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #EEF1FB; color: #3347B8; margin-left: 6px; vertical-align: 1px; }
+  .gs-tag.baja { background: #FDEAE7; color: #B8402F; }
+
   /* ---------- Botón PDF ---------- */
   .pdf-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 9px; border: 1px solid #E3C9C5; background: #FFF6F5; color: #B8402F; border-radius: 8px; cursor: pointer; font-size: 11.5px; font-weight: 700; font-family: inherit; line-height: 1; user-select: none; flex: none; }
   .pdf-btn:hover { background: #FDEAE7; border-color: #D9A39B; }
@@ -550,6 +568,8 @@
   .tab-nav { border-bottom: 1px solid var(--paper-line) !important; gap: 2px !important; padding-top: 0 !important; }
   .tab-nav button { background: none !important; border: none !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important; color: var(--graphite-soft) !important; padding: 10px 16px !important; top: 1px !important; font-weight: 600; }
   .tab-nav button:hover { color: var(--ink) !important; }
+  .tab-nav button.tab-extra { color: #5B6478 !important; font-weight: 700 !important; }
+  .tab-nav button.tab-extra-first { margin-left: auto !important; }
   .tab-nav button.tab-sep { margin-left: 22px !important; position: relative; }
   .tab-nav button.tab-sep::before { content: ""; position: absolute; left: -12px; top: 10px; bottom: 10px; width: 1px; background: #CBD1DC; }
   .tab-nav button.active { background: none !important; color: var(--pine) !important; border-bottom-color: var(--pine) !important; }
@@ -630,12 +650,12 @@
     <input id="acc-code" type="text" maxlength="6" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Código de acceso" placeholder="····">
     <button id="acc-btn" type="submit">Entrar</button>
     <div id="acc-msg" role="status"></div>
-    <div class="acc-foot">El código es personal y de un solo uso. Vence a los 30 minutos si no lo usás; al entrar, la sesión dura 2 horas.</div>
+    <div class="acc-foot">El código es personal y de un solo uso. Vence a los 30 minutos si no lo usás; al entrar, la sesión dura 4 horas (podés usar el mismo código en hasta 2 dispositivos).</div>
   </form>
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V73</span>
+  <span class="version-badge">V75</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -645,6 +665,11 @@
       </div>
     </div>
     <div class="privacy-note"><span class="dot"></span> Todo el análisis corre en tu navegador — los archivos no se envían a ningún servidor</div>
+    <div class="gs-wrap" id="gs-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="gs-input" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar en todo: nombre, DNI, cliente, colegio, grupo…" aria-label="Buscar en todas las provincias">
+      <div class="gs-res" id="gs-res"></div>
+    </div>
     <div class="acc-chip" id="acc-chip" style="display:none;"><span id="acc-nombre"></span> · sesión: <b id="acc-resta"></b></div>
   </div>
 </div>
@@ -1990,10 +2015,115 @@
 
   // ---------- Render resultados ----------
 
+  // Clientes activos "correctos" de una pestaña (sin bajas, sin diferencias de saldo), con los que hay que corregir arriba
+  function calcularActivosCorrectos(data) {
+    let activosCorrectos = [];
+    if (data.validation) {
+      const v2 = data.validation;
+      const codigosNoValidados = new Set([...v2.faltaEnSaldos.map(x => x.key || x.cod), ...v2.noEnc.map(x => x.key || x.cod)]);
+      const codigosConDiferencia = new Set(v2.diffs.map(x => x.key || x.cod));
+      activosCorrectos = data.results.filter(r =>
+        r.estado !== 'DADO DE BAJA' && !codigosNoValidados.has(r.rowKey || r.cod) && !codigosConDiferencia.has(r.rowKey || r.cod)
+      );
+      const aCorregir = r => !((r.cauMonto || 0) > 0) || (!r.esLib && (r.estado === 'SIN PAGOS' || !((r.totalPagadoActivo || 0) > 0))) || r.destino === 'Sin grupo';
+      const sinCau = activosCorrectos.filter(aCorregir);
+      const conCau = activosCorrectos.filter(r => !aCorregir(r));
+      activosCorrectos = sinCau.concat(conCau);
+    }
+    return activosCorrectos;
+  }
+
+
+  // ---------- Buscador global (solo con todas las provincias) ----------
+  const gsNorm = (t) => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let gsIndice = null, gsIndiceDe = null;
+  function gsConstruir() {
+    if (gsIndice && gsIndiceDe === state.results) return gsIndice;
+    const idx = [];
+    ordenarTabs(Object.keys(state.results)).forEach(tab => {
+      const data = state.results[tab];
+      (data.results || []).forEach(r => {
+        const cod = String(r.cod).trim(), dni = String(state.dniPorCliente.get(cod) || '');
+        idx.push({ tab, data, r, cod, dni, cg: String(r.codGru), nom: gsNorm(r.nombre),
+          h: gsNorm([cod, r.nombre, dni, r.colegio, r.codGru, r.nombreGru, r.destino, nomProv(r.provincia)].join(' ')),
+          hg: gsNorm([r.colegio, r.codGru, r.nombreGru, r.destino, nomProv(r.provincia)].join(' ')) });
+      });
+    });
+    gsIndice = idx; gsIndiceDe = state.results; return idx;
+  }
+  function gsBuscar(q) {
+    const toks = gsNorm(q).split(/\s+/).filter(Boolean);
+    const unido = toks.join(' ');
+    const idx = gsConstruir();
+    const cli = [];
+    idx.forEach(e => { if (toks.every(t => e.h.includes(t))) { e.p = (e.cod === unido || e.dni === unido || e.cg === unido) ? 0 : (e.nom.startsWith(unido) ? 1 : 2); cli.push(e); } });
+    cli.sort((a, b) => a.p - b.p);
+    const grupos = new Map();
+    idx.forEach(e => {
+      if (!toks.every(t => e.hg.includes(t))) return;
+      const k = e.tab + '|' + gk(e.r.provincia, e.r.codGru);
+      if (!grupos.has(k)) grupos.set(k, { e, n: 0 });
+      if (e.r.estado !== 'DADO DE BAJA') grupos.get(k).n++;
+    });
+    const gl = [...grupos.values()].sort((a, b) => (String(a.e.cg) === unido ? 0 : 1) - (String(b.e.cg) === unido ? 0 : 1));
+    return { cli, gl };
+  }
+  function gsPintar() {
+    const inp = document.getElementById('gs-input'), res = document.getElementById('gs-res');
+    const q = inp.value.trim();
+    if (q.length < 2) { res.classList.remove('on'); res.innerHTML = ''; return; }
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const { cli, gl } = gsBuscar(q);
+    const MAXC = 30, MAXG = 8, items = [];
+    let h = '';
+    if (!cli.length && !gl.length) h = '<div class="gs-vacio">No encontré nada para “' + esc(q) + '” en ninguna provincia ni año.</div>';
+    if (gl.length) {
+      h += `<div class="gs-sec">Colegios / grupos (${gl.length})</div>`;
+      gl.slice(0, MAXG).forEach(g => { items.push({ t: 'g', e: g.e }); h += `<button type="button" class="gs-item" data-i="${items.length - 1}"><b>${esc(g.e.r.colegio || '—')}</b><span class="gs-tag">Grupo ${esc(g.e.r.codGru)}</span><small>${esc(g.e.r.nombreGru || '')} · ${esc(nomProv(g.e.r.provincia))} · ${esc(g.e.tab)} · ${g.n} pasajero${g.n === 1 ? '' : 's'} activo${g.n === 1 ? '' : 's'}</small></button>`; });
+      if (gl.length > MAXG) h += `<div class="gs-mas">y ${gl.length - MAXG} grupos más: escribí algo más específico para acotar.</div>`;
+    }
+    if (cli.length) {
+      h += `<div class="gs-sec">Pasajeros (${cli.length})</div>`;
+      cli.slice(0, MAXC).forEach(e => {
+        items.push({ t: 'c', e });
+        const baja = e.r.estado === 'DADO DE BAJA';
+        h += `<button type="button" class="gs-item" data-i="${items.length - 1}"><b>${esc(e.r.nombre)}</b><span class="gs-tag${baja ? ' baja' : ''}">${esc(e.r.estado || '')}</span><small>Cliente ${esc(e.cod)}${e.dni ? ' · DNI ' + esc(e.dni) : ''} · ${esc(e.r.colegio || '—')} · Grupo ${esc(e.r.codGru)} · ${esc(nomProv(e.r.provincia))} · ${esc(e.tab)}</small></button>`;
+      });
+      if (cli.length > MAXC) h += `<div class="gs-mas">y ${cli.length - MAXC} pasajeros más: escribí algo más específico para acotar.</div>`;
+    }
+    res.innerHTML = h; res.classList.add('on');
+    res.querySelectorAll('.gs-item').forEach(b => b.addEventListener('click', () => {
+      const it = items[+b.dataset.i]; res.classList.remove('on');
+      if (it.t === 'c') abrirDetalleCliente(it.e.r, it.e.data, it.e.tab);
+      else abrirListadoGrupo(it.e.r, it.e.data, it.e.tab, calcularActivosCorrectos(it.e.data));
+    }));
+  }
+  function actualizarBuscadorGlobal() {
+    const w = document.getElementById('gs-wrap'); if (!w) return;
+    const visible = hayProv() && Object.keys(state.results || {}).length > 0;
+    w.classList.toggle('on', visible);
+    if (!visible) { document.getElementById('gs-res').classList.remove('on'); }
+  }
+  (function iniciarBuscadorGlobal() {
+    const inp = document.getElementById('gs-input'), res = document.getElementById('gs-res'), wrap = document.getElementById('gs-wrap');
+    if (!inp) return;
+    let t = null;
+    inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(gsPintar, 140); });
+    inp.addEventListener('focus', () => { if (inp.value.trim().length >= 2) gsPintar(); });
+    inp.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { inp.value = ''; res.classList.remove('on'); inp.blur(); } if (ev.key === 'Enter') { const b = res.querySelector('.gs-item'); if (b) b.click(); } });
+    document.addEventListener('click', (ev) => { if (!wrap.contains(ev.target)) res.classList.remove('on'); });
+    document.addEventListener('keydown', (ev) => {
+      const tag = (ev.target && ev.target.tagName) || '';
+      if ((ev.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(tag)) || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k')) { if (wrap.classList.contains('on')) { ev.preventDefault(); inp.focus(); inp.select(); } }
+    });
+  })();
+
+  const ESPECIALES = [{ id: '__ALTAS_ONLINE', nombre: 'ALTAS ON LINE' }, { id: '__NO_VIAJA', nombre: 'NO VIAJA (BAJAS)' }];
   function renderResults() {
     const container = $('resultados');
     container.style.display = 'block';
     container.innerHTML = '';
+    actualizarBuscadorGlobal();
 
     const sheetNames = Object.keys(state.results);
     let totalCoin = 0, totalRef = 0, anyValidation = false;
@@ -2127,7 +2257,20 @@
       b.onclick = () => { state.activeTab = n; renderResults(); };
       nav.appendChild(b);
     });
+    // Pestañas especiales (a la derecha): por ahora sin datos
+    ESPECIALES.forEach((e, i) => {
+      const b = el('button', 'tab-extra' + (i === 0 ? ' tab-extra-first' : '') + (e.id === state.activeTab ? ' active' : ''), e.nombre);
+      b.onclick = () => { state.activeTab = e.id; renderResults(); };
+      nav.appendChild(b);
+    });
     container.appendChild(nav);
+    ESPECIALES.forEach(e => {
+      const pn = el('div', 'results-panel' + (e.id === state.activeTab ? ' active' : ''));
+      pn.style.cssText = 'background:var(--paper-raised); border:1px solid var(--paper-line); border-top:none; border-radius:0 0 3px 3px; padding:22px; box-shadow: var(--shadow);';
+      pn.appendChild(el('div', 'section-title', e.nombre));
+      pn.appendChild(el('div', 'empty-note', 'Esta sección todavía no tiene información cargada.'));
+      container.appendChild(pn);
+    });
 
     // Panel activo
     sheetNames.forEach(n => {
@@ -2329,22 +2472,7 @@
       const tituloActivos = el('div');
       tituloActivos.style.cssText = 'font-weight:700; font-size:15px; color:var(--activos-title);';
 
-      let activosCorrectos = [];
-      if (data.validation) {
-        const v2 = data.validation;
-        const codigosNoValidados = new Set([...v2.faltaEnSaldos.map(x => x.key || x.cod), ...v2.noEnc.map(x => x.key || x.cod)]);
-        const codigosConDiferencia = new Set(v2.diffs.map(x => x.key || x.cod));
-        activosCorrectos = data.results.filter(r =>
-          r.estado !== 'DADO DE BAJA' && !codigosNoValidados.has(r.rowKey || r.cod) && !codigosConDiferencia.has(r.rowKey || r.cod)
-        );
-        // Los que NO tienen CAU en el viaje actual (columna con ✗) van arriba para verse
-        // y corregirse; al cargar el CAU vuelven a su lugar habitual. Orden estable.
-        // También arriba: los que no tienen ningún pago y los que están sin grupo.
-        const aCorregir = r => !((r.cauMonto || 0) > 0) || (!r.esLib && (r.estado === 'SIN PAGOS' || !((r.totalPagadoActivo || 0) > 0))) || r.destino === 'Sin grupo';
-        const sinCau = activosCorrectos.filter(aCorregir);
-        const conCau = activosCorrectos.filter(r => !aCorregir(r));
-        activosCorrectos = sinCau.concat(conCau);
-      }
+      const activosCorrectos = calcularActivosCorrectos(data);
       tituloActivos.textContent = `Detalle general de clientes activos (${activosCorrectos.length})`;
       const tituloIzq = el('div'); tituloIzq.style.cssText = 'display:flex; align-items:center; gap:10px; flex-wrap:wrap;';
       tituloIzq.appendChild(tituloActivos);
@@ -2364,7 +2492,7 @@
       cajaBusqueda.style.cssText = 'display:none; align-items:center; gap:6px;';
       const selTipoBusqueda = el('select');
       selTipoBusqueda.style.cssText = 'width:auto; padding:6px 8px; font-size:12.5px;';
-      selTipoBusqueda.innerHTML = `<option value="grupo">Grupo</option><option value="cliente">Cliente</option>`;
+      selTipoBusqueda.innerHTML = `<option value="cliente">Cliente</option><option value="grupo">Grupo</option>`;
       const inputBusqueda = el('input');
       inputBusqueda.type = 'text'; inputBusqueda.placeholder = 'Número...';
       inputBusqueda.style.cssText = 'width:120px; padding:6px 8px; font-size:12.5px; border:1px solid #D5D9E2; border-radius:3px;';
@@ -2860,16 +2988,16 @@
       const filas = bl.filas.sort((a, b) => (b.n - a.n) || (a.colegio.localeCompare(b.colegio)) || (String(a.codGru).localeCompare(String(b.codGru), undefined, { numeric: true })));
       const scrollA = el('div', 'table-scroll');
       const tA = el('table', 'ledger');
-      tA.innerHTML = `<thead><tr><th>Grupo empresario</th><th>Colegio</th><th>Provincia</th><th>Vendido por</th><th class="num">Pasajeros activos</th></tr></thead>`;
+      tA.innerHTML = `<thead><tr><th>Cód. grupo empresario</th><th>Grupo empresario</th><th>Colegio</th><th>Provincia</th><th>Vendido por</th><th class="num">Pasajeros activos</th></tr></thead>`;
       const tbA = el('tbody');
       filas.forEach(f => {
         const tr = el('tr');
-        tr.innerHTML = `<td>${esc(f.codGru)}${f.nombreGru ? ' — ' + esc(f.nombreGru) : ''}</td><td>${esc(f.colegio)}</td><td>${esc(nomProv(f.provincia || state.provinciaActual))}</td><td>${f.vend ? `<a class="cli-link vend-link">${esc(f.vend.label)}</a>` : '<span style="color:#8A90A2;">—</span>'}</td><td class="num">${f.n}</td>`;
+        tr.innerHTML = `<td>${esc(f.codGru)}</td><td>${esc(f.nombreGru || '—')}</td><td>${esc(f.colegio)}</td><td>${esc(nomProv(f.provincia || state.provinciaActual))}</td><td>${f.vend ? `<a class="cli-link vend-link">${esc(f.vend.label)}</a>` : '<span style="color:#8A90A2;">—</span>'}</td><td class="num">${f.n}</td>`;
         const aV = tr.querySelector('.vend-link'); if (aV) aV.addEventListener('click', () => abrirVendedor(f.vend, data, nombreHoja));
         tbA.appendChild(tr);
       });
       const trT = el('tr');
-      trT.innerHTML = `<td colspan="4"><strong>Total</strong></td><td class="num"><strong>${bl.total}</strong></td>`;
+      trT.innerHTML = `<td colspan="5"><strong>Total</strong></td><td class="num"><strong>${bl.total}</strong></td>`;
       tbA.appendChild(trT);
       tA.appendChild(tbA); scrollA.appendChild(tA); bodyAct.appendChild(scrollA);
     });
