@@ -683,7 +683,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V80</span>
+  <span class="version-badge">V81</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1956,7 +1956,7 @@
         const m = Number(row.HABER) || 0;
         if (m <= 0) return;
         const di = getDestinoInfo(codGruToNombre[String(row.COD_GRU).trim()]);
-        recibosMes.push({ f, m, destino: di.label, cod: row.COD_CLI, nombre: row.RAZON_SOC, provincia: snap.provincia, key: pref + String(row.COD_CLI).trim() });
+        recibosMes.push({ f, m, nc: row.N_COMP, destino: di.label, cod: row.COD_CLI, nombre: row.RAZON_SOC, provincia: snap.provincia, key: pref + String(row.COD_CLI).trim() });
       });
       // Comprobantes por cliente (en el orden de la planilla) para el detalle de cuenta
       const rowsByCli = {};
@@ -3115,15 +3115,14 @@
     const porCli = new Map();
     (data.recibosMes || []).forEach(p => {
       const k = String(p.key || p.cod);
-      if (!porCli.has(k)) porCli.set(k, { cod: p.cod, nombre: p.nombre || '', provincia: p.provincia, total: 0, pagos: [] });
+      if (!porCli.has(k)) porCli.set(k, { key: k, cod: p.cod, nombre: p.nombre || '', provincia: p.provincia, total: 0, pagos: [] });
       const o = porCli.get(k); o.total += p.m; o.pagos.push(p);
     });
-    const listado = [...porCli.values()].sort((a, b) => (b.total - a.total) || String(a.cod).localeCompare(String(b.cod), undefined, { numeric: true }));
+    const listado = [...porCli.values()].sort((a, b) => String(a.cod).localeCompare(String(b.cod), undefined, { numeric: true }));
     const pagosBox = el('div', 'pagos-mes-box act-block');
     pagosBox.style.cssText = 'margin-top:26px; background:#F8F9FE; border:1px solid #E1E6F8; border-left:3px solid #3347B8;';
-    const totalMes = listado.reduce((a, o) => a + o.total, 0);
     const headPagos = el('button', 'act-head'); headPagos.type = 'button'; headPagos.setAttribute('aria-expanded', 'false');
-    headPagos.innerHTML = `<span class="act-chev">▸</span><span class="act-title" style="color:#26379A;">${esc(nombreHoja || '')} - Pagos del mes ${String(M).padStart(2, '0')}/${Y} por pasajero</span><span class="act-count"><b>${listado.length}</b> pasajero${listado.length === 1 ? '' : 's'}${listado.length ? ' · <b>' + esc(fmtNum(totalMes, moneda)) + '</b>' : ''}</span>`;
+    headPagos.innerHTML = `<span class="act-chev">▸</span><span class="act-title" style="color:#26379A;">${esc(nombreHoja || '')} - Pagos del mes ${String(M).padStart(2, '0')}/${Y} por pasajero</span><span class="act-count"><b>${listado.length}</b> pasajero${listado.length === 1 ? '' : 's'}</span>`;
     const bodyPagos = el('div', 'act-body');
     headPagos.addEventListener('click', () => {
       const abierto = pagosBox.classList.toggle('open');
@@ -3135,18 +3134,17 @@
     } else {
       const scrollB = el('div', 'table-scroll');
       const tB = el('table', 'ledger');
-      tB.innerHTML = `<thead><tr>${thProv()}<th>Código</th><th>Cliente</th><th>Pago/s del mes</th><th class="num">Total del mes</th></tr></thead>`;
+      tB.innerHTML = `<thead><tr>${thProv()}<th>Código</th><th>Cliente</th><th>Pago/s del mes (con N° de comprobante)</th></tr></thead>`;
       const tbB = el('tbody');
       listado.forEach(o => {
         o.pagos.sort((x, y) => x.f - y.f);
-        const det = o.pagos.map(p => `${fmtF(p.f)}: ${esc(fmtNum(p.m, moneda))}`).join(' · ');
+        const det = o.pagos.map(p => `<div>${fmtF(p.f)}: <b>${esc(fmtNum(p.m, moneda))}</b> <span style="color:#7A8196;">· comp. ${esc(p.nc == null || p.nc === '' ? 's/n' : p.nc)}</span></div>`).join('');
+        const rCli = data.results.find(x => (x.rowKey || String(x.cod)) === o.key);
         const tr = el('tr');
-        tr.innerHTML = `${tdProv(o.provincia)}<td>${esc(o.cod)}</td><td>${esc(o.nombre)}</td><td>${det}</td><td class="num">${esc(fmtNum(o.total, moneda))}</td>`;
+        tr.innerHTML = `${tdProv(o.provincia)}<td>${rCli ? `<a class="cli-link">${esc(o.cod)}</a>` : esc(o.cod)}</td><td>${rCli ? `<a class="cli-link">${esc(o.nombre)}</a>` : esc(o.nombre)}</td><td>${det}</td>`;
+        if (rCli) tr.querySelectorAll('.cli-link').forEach(a => a.addEventListener('click', () => abrirDetalleCliente(rCli, data, nombreHoja)));
         tbB.appendChild(tr);
       });
-      const trT = el('tr');
-      trT.innerHTML = `<td colspan="${hayProv() ? 4 : 3}"><strong>Total</strong></td><td class="num"><strong>${esc(fmtNum(listado.reduce((a, o) => a + o.total, 0), moneda))}</strong></td>`;
-      tbB.appendChild(trT);
       tB.appendChild(tbB); scrollB.appendChild(tB); bodyPagos.appendChild(scrollB);
     }
 
