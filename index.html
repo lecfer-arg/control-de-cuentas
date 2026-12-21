@@ -390,9 +390,9 @@
   .det-adj svg { width: 15px; height: 15px; }
 
   /* ---------- Buscador global (TODAS) ---------- */
-  .topbar { overflow: visible !important; z-index: 60; }
-  .gs-wrap { position: relative; margin-left: auto; display: none; align-items: center; }
-  .gs-wrap.on { display: flex; }
+  .topbar { overflow: visible !important; z-index: 60; position: sticky !important; top: 0; }
+  .gs-wrap { position: relative; margin-left: auto; display: flex; align-items: center; }
+  #gs-input:disabled { cursor: progress; opacity: .7; }
   .gs-wrap svg { position: absolute; left: 11px; width: 16px; height: 16px; color: #8A90A2; pointer-events: none; }
   #gs-input { width: 330px; max-width: 42vw; box-sizing: border-box; padding: 9px 12px 9px 34px; border: 1px solid #DADFE8; border-radius: 10px; background: #F6F7FA; font-family: inherit; font-size: 13.5px; color: var(--ink); }
   #gs-input:focus { outline: 2px solid #C7D0F5; background: #fff; border-color: var(--pine); }
@@ -683,7 +683,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V79</span>
+  <span class="version-badge">V80</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -694,7 +694,7 @@
     </div>
     <div class="gs-wrap" id="gs-wrap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input id="gs-input" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar en todo: nombre, DNI, cliente, colegio, grupo…" aria-label="Buscar en todas las provincias">
+      <input id="gs-input" type="search" autocomplete="off" spellcheck="false" disabled placeholder="Buscador (disponible cuando termine de cargar)" aria-label="Buscar en todas las provincias">
       <div class="gs-res" id="gs-res"></div>
     </div>
     <div class="acc-chip" id="acc-chip" style="display:none;"><span id="acc-nombre"></span> · sesión: <b id="acc-resta"></b></div>
@@ -1774,7 +1774,7 @@
         setCargaEstado(fallas.length
           ? `⚠ TODAS incompleto — no se pudo cargar: ${fallas.join(' | ')}`
           : `✓ TODAS actualizado — ${snaps.length} provincias, ${nC} pestaña(s) de cuentas, ${nS} con saldos para validar, ${msgDni}.`, (fallas.length || msgDni.startsWith('⚠')) ? 'error' : 'ok');
-        if (state.cuentasSheets.some(x => x.checked) && state.provinciaActual === 'TODAS') { cargaPct(90, 'Analizando las cuentas…', 97); await new Promise(r => setTimeout(r, 80)); runAnalysis(); }
+        if (state.cuentasSheets.some(x => x.checked) && state.provinciaActual === 'TODAS') { cargaPct(90, 'Analizando las cuentas…', 97); await new Promise(r => setTimeout(r, 80)); await runAnalysis(); }
         return;
       }
 
@@ -1789,7 +1789,7 @@
       const msgDni = await cargarDnisEnEstado();
       setCargaEstado(`✓ ${provincia} actualizado — ${snap.nCuentas} pestaña(s) de cuentas, ${snap.nSaldos} con saldos para validar, ${state.condFileRaw.length} grupos en condiciones, ${msgDni}.`, msgDni.startsWith('⚠') ? 'error' : 'ok');
       // Análisis automático al cargar/actualizar la provincia (ya no hay botón "Analizar cuentas")
-      if (state.cuentasSheets.some(s => s.checked) && state.provinciaActual === provincia) { cargaPct(90, 'Analizando las cuentas…', 97); await new Promise(r => setTimeout(r, 80)); runAnalysis(); }
+      if (state.cuentasSheets.some(s => s.checked) && state.provinciaActual === provincia) { cargaPct(90, 'Analizando las cuentas…', 97); await new Promise(r => setTimeout(r, 80)); await runAnalysis(); }
     } catch (err) {
       setCargaEstado(`⚠ No se pudo actualizar ${provincia}: ${err.message}`, 'error');
       state.cuentasSheets = [];
@@ -2034,6 +2034,7 @@
   }
 
   function runAnalysis() {
+    return new Promise(resolveAnalisis => {
     const btn = $('btn-analizar');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Analizando…';
@@ -2056,6 +2057,7 @@
         }
 
         state.results = results;
+        if (state.provinciaActual === 'TODAS' && state.snapsTodas) state.cacheTodas = { snaps: state.snapsTodas, cuentasSheets: state.cuentasSheets, condFileRaw: state.condFileRaw, results, vendedores: state.vendedorPorGrupo };
         state.gruposNoReconocidos = Array.from(noRec.entries()).map(([codGru, v]) => ({ codGru, nombre: v.nombre, code: v.code }));
         state.activeTab = ordenarTabs(Object.keys(results))[0] || null;
         renderResults();
@@ -2066,8 +2068,10 @@
         btn.disabled = false;
         btn.textContent = 'Analizar cuentas';
         updateAnalizarState();
+        resolveAnalisis();
       }
     }, 30);
+    });
   }
 
   // ---------- Render resultados ----------
@@ -2094,11 +2098,26 @@
   // ---------- Buscador global (solo con todas las provincias) ----------
   const gsNorm = (t) => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   let gsIndice = null, gsIndiceDe = null;
+  // El buscador usa siempre el análisis de TODAS las provincias (aunque la vista actual sea una sola provincia)
+  const gsBase = () => state.cacheTodas ? state.cacheTodas.results : (hayProv() ? state.results : null);
+  function restaurarTodas() {
+    const c = state.cacheTodas; if (!c) return false;
+    if (hayProv()) return true;
+    state.provinciaActual = 'TODAS'; $('sel-provincia-global').value = 'TODAS';
+    state.snapsTodas = c.snaps; state.condFileProvincia = 'TODAS'; state.condFileRaw = c.condFileRaw;
+    state.cuentasSheets = c.cuentasSheets; state.saldosPorHoja = {}; state.results = c.results; state.vendedorPorGrupo = c.vendedores;
+    state.activeTab = ordenarTabs(Object.keys(c.results))[0] || null;
+    $('btn-actualizar').disabled = false;
+    setCargaEstado('✓ Vista TODAS restaurada (datos ya cargados).', 'ok');
+    renderResults();
+    return true;
+  }
   function gsConstruir() {
-    if (gsIndice && gsIndiceDe === state.results) return gsIndice;
+    const base = gsBase(); if (!base) return [];
+    if (gsIndice && gsIndiceDe === base) return gsIndice;
     const idx = [];
-    ordenarTabs(Object.keys(state.results)).forEach(tab => {
-      const data = state.results[tab];
+    ordenarTabs(Object.keys(base)).forEach(tab => {
+      const data = base[tab];
       (data.results || []).forEach(r => {
         const cod = String(r.cod).trim(), dni = String(state.dniPorCliente.get(cod) || '');
         idx.push({ tab, data, r, cod, dni, cg: String(r.codGru), nom: gsNorm(r.nombre),
@@ -2106,7 +2125,7 @@
           hg: gsNorm([r.colegio, r.codGru, r.nombreGru, r.destino, nomProv(r.provincia)].join(' ')) });
       });
     });
-    gsIndice = idx; gsIndiceDe = state.results; return idx;
+    gsIndice = idx; gsIndiceDe = base; return idx;
   }
   function gsBuscar(q) {
     const toks = gsNorm(q).split(/\s+/).filter(Boolean);
@@ -2151,15 +2170,18 @@
     res.innerHTML = h; res.classList.add('on');
     res.querySelectorAll('.gs-item').forEach(b => b.addEventListener('click', () => {
       const it = items[+b.dataset.i]; res.classList.remove('on');
+      if (!restaurarTodas()) return;
       if (it.t === 'c') abrirDetalleCliente(it.e.r, it.e.data, it.e.tab);
       else abrirListadoGrupo(it.e.r, it.e.data, it.e.tab, calcularActivosCorrectos(it.e.data));
     }));
   }
   function actualizarBuscadorGlobal() {
     const w = document.getElementById('gs-wrap'); if (!w) return;
-    const visible = hayProv() && Object.keys(state.results || {}).length > 0;
-    w.classList.toggle('on', visible);
-    if (!visible) { document.getElementById('gs-res').classList.remove('on'); }
+    const listo = !!gsBase() && Object.keys(gsBase()).length > 0;
+    const inp = document.getElementById('gs-input');
+    inp.disabled = !listo;
+    inp.placeholder = listo ? 'Buscar en todo: nombre, DNI, cliente, colegio, grupo…' : 'Buscador (disponible cuando termine de cargar)';
+    if (!listo) document.getElementById('gs-res').classList.remove('on');
   }
   (function iniciarBuscadorGlobal() {
     const inp = document.getElementById('gs-input'), res = document.getElementById('gs-res'), wrap = document.getElementById('gs-wrap');
@@ -2171,7 +2193,7 @@
     document.addEventListener('click', (ev) => { if (!wrap.contains(ev.target)) res.classList.remove('on'); });
     document.addEventListener('keydown', (ev) => {
       const tag = (ev.target && ev.target.tagName) || '';
-      if ((ev.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(tag)) || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k')) { if (wrap.classList.contains('on')) { ev.preventDefault(); inp.focus(); inp.select(); } }
+      if ((ev.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(tag)) || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k')) { if (!inp.disabled) { ev.preventDefault(); inp.focus(); inp.select(); } }
     });
   })();
 
