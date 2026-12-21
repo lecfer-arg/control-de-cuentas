@@ -363,6 +363,19 @@
 
   .privacy-foot { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 12px; color: var(--graphite-soft); margin: 6px 0 70px; }
   .privacy-foot .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--stamp-teal); box-shadow: 0 0 0 3px rgba(63,163,132,.18); }
+  /* ---------- Carga con barra de progreso ---------- */
+  #carga-overlay { position: fixed; inset: 0; z-index: 2500; display: none; align-items: center; justify-content: center; background: rgba(246,247,250,.88); backdrop-filter: blur(3px); padding: 20px; }
+  #carga-overlay.on { display: flex; }
+  .carga-card { background: #fff; border: 1px solid var(--paper-line); border-radius: 16px; box-shadow: var(--shadow-lg); padding: 30px 34px 24px; width: 100%; max-width: 520px; text-align: center; }
+  .carga-card h3 { margin: 14px 0 18px; font-size: 17px; letter-spacing: .02em; color: var(--ink); }
+  .carga-spin { width: 34px; height: 34px; margin: 0 auto; border: 3px solid #E3E7F6; border-top-color: #3347B8; border-radius: 50%; animation: cargaGira .9s linear infinite; }
+  @keyframes cargaGira { to { transform: rotate(360deg); } }
+  .carga-barra { height: 14px; background: #E9ECF6; border-radius: 999px; overflow: hidden; }
+  .carga-fill { height: 100%; width: 0%; border-radius: 999px; background: repeating-linear-gradient(45deg, #3347B8 0 10px, #4A5FD0 10px 20px); background-size: 28px 28px; animation: cargaRayas 1s linear infinite; transition: width .5s ease; }
+  @keyframes cargaRayas { to { background-position: 28px 0; } }
+  .carga-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 12.5px; color: var(--graphite-soft); }
+  .carga-meta b { font-size: 14px; color: #3347B8; }
+
   /* ---------- Copiar / ajuste en el detalle de cliente ---------- */
   .cp-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; margin-left: 4px; border: none; background: none; color: #8A90A2; border-radius: 6px; cursor: pointer; vertical-align: -5px; }
   .cp-btn:hover { background: #EEF1FB; color: #3347B8; }
@@ -670,7 +683,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V78</span>
+  <span class="version-badge">V79</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -719,6 +732,16 @@
   </div>
 
   <button class="btn-analizar" id="btn-analizar" disabled>Analizar cuentas</button>
+
+  <!-- CARGA (barra de progreso visible) -->
+  <div id="carga-overlay" role="status" aria-live="polite">
+    <div class="carga-card">
+      <div class="carga-spin" aria-hidden="true"></div>
+      <h3 id="carga-titulo">CARGANDO TODA LA INFO, DAME UNOS SEGUNDOS</h3>
+      <div class="carga-barra"><div class="carga-fill" id="carga-fill"></div></div>
+      <div class="carga-meta"><span id="carga-paso">Preparando…</span><b id="carga-pct">0%</b></div>
+    </div>
+  </div>
 
   <!-- RESULTADOS -->
   <div id="resultados" style="margin-top:30px; display:none;"></div>
@@ -1710,17 +1733,32 @@
   }
   const vendedorDeGrupo = (codGru) => normalizarVendedor(state.vendedorPorGrupo.get(claveGrupo(codGru)));
 
+  // ---------- Barra de progreso de carga ----------
+  const pg = { timer: null, actual: 0, tope: 0 };
+  function cargaMostrar(titulo) { $('carga-titulo').textContent = titulo; $('carga-overlay').classList.add('on'); pg.actual = 0; cargaPct(0, 'Preparando…', 4); }
+  function cargaPct(pct, paso, topeCreep) {
+    pg.actual = Math.max(pg.actual, pct); pg.tope = topeCreep == null ? pct : topeCreep;
+    if (paso) $('carga-paso').textContent = paso;
+    pintarCarga();
+    clearInterval(pg.timer);
+    pg.timer = setInterval(() => { if (pg.actual < pg.tope) { pg.actual += (pg.tope - pg.actual) * 0.08; pintarCarga(); } }, 300);
+  }
+  function pintarCarga() { const v = Math.min(100, Math.round(pg.actual)); $('carga-fill').style.width = v + '%'; $('carga-pct').textContent = v + '%'; }
+  function cargaOcultar() { clearInterval(pg.timer); pg.actual = 100; pintarCarga(); setTimeout(() => $('carga-overlay').classList.remove('on'), 350); }
+
   async function cargarDatosDeProvincia(provincia) {
     $('btn-actualizar').disabled = true;
     $('btn-analizar').disabled = true;
     const esTodasCarga = provincia === 'TODAS';
     setCargaEstado(esTodasCarga ? '⟳ Cargando las 4 provincias desde Google Sheets...' : `⟳ Cargando datos de ${provincia} desde Google Sheets...`, 'cargando');
+    cargaMostrar(esTodasCarga ? 'CARGANDO TODA LA INFO, DAME UNOS SEGUNDOS' : `CARGANDO LA INFO DE ${provincia}, DAME UNOS SEGUNDOS`);
 
     try {
       if (esTodasCarga) {
         const snaps = [], fallas = [];
         for (let i = 0; i < PROVINCIAS.length; i++) {
           setCargaEstado(`⟳ Cargando ${PROVINCIAS[i]} (${i + 1}/${PROVINCIAS.length})...`, 'cargando');
+          cargaPct(i * 20, `Leyendo ${PROVINCIAS[i]} (${i + 1} de ${PROVINCIAS.length})…`, i * 20 + 18);
           try { snaps.push(await leerProvincia(PROVINCIAS[i])); }
           catch (err) { fallas.push(`${PROVINCIAS[i]}: ${err.message}`); }
         }
@@ -1731,24 +1769,27 @@
         state.cuentasSheets = snaps.flatMap(sn => sn.cuentasSheets);
         state.saldosPorHoja = {};
         const nC = snaps.reduce((a, sn) => a + sn.nCuentas, 0), nS = snaps.reduce((a, sn) => a + sn.nSaldos, 0);
+        cargaPct(80, 'Cargando DNI de los clientes…', 88);
         const msgDni = await cargarDnisEnEstado();
         setCargaEstado(fallas.length
           ? `⚠ TODAS incompleto — no se pudo cargar: ${fallas.join(' | ')}`
           : `✓ TODAS actualizado — ${snaps.length} provincias, ${nC} pestaña(s) de cuentas, ${nS} con saldos para validar, ${msgDni}.`, (fallas.length || msgDni.startsWith('⚠')) ? 'error' : 'ok');
-        if (state.cuentasSheets.some(x => x.checked) && state.provinciaActual === 'TODAS') runAnalysis();
+        if (state.cuentasSheets.some(x => x.checked) && state.provinciaActual === 'TODAS') { cargaPct(90, 'Analizando las cuentas…', 97); await new Promise(r => setTimeout(r, 80)); runAnalysis(); }
         return;
       }
 
       state.snapsTodas = null;
+      cargaPct(5, `Leyendo ${provincia}…`, 72);
       const snap = await leerProvincia(provincia);
       state.condFileProvincia = provincia;
       state.condFileRaw = snap.condRaw;
       state.cuentasSheets = snap.cuentasSheets;
       state.saldosPorHoja = snap.saldosPorHoja;
+      cargaPct(80, 'Cargando DNI de los clientes…', 88);
       const msgDni = await cargarDnisEnEstado();
       setCargaEstado(`✓ ${provincia} actualizado — ${snap.nCuentas} pestaña(s) de cuentas, ${snap.nSaldos} con saldos para validar, ${state.condFileRaw.length} grupos en condiciones, ${msgDni}.`, msgDni.startsWith('⚠') ? 'error' : 'ok');
       // Análisis automático al cargar/actualizar la provincia (ya no hay botón "Analizar cuentas")
-      if (state.cuentasSheets.some(s => s.checked) && state.provinciaActual === provincia) runAnalysis();
+      if (state.cuentasSheets.some(s => s.checked) && state.provinciaActual === provincia) { cargaPct(90, 'Analizando las cuentas…', 97); await new Promise(r => setTimeout(r, 80)); runAnalysis(); }
     } catch (err) {
       setCargaEstado(`⚠ No se pudo actualizar ${provincia}: ${err.message}`, 'error');
       state.cuentasSheets = [];
@@ -1757,6 +1798,7 @@
       state.condFileProvincia = null;
       state.snapsTodas = null;
     } finally {
+      cargaOcultar();
       $('btn-actualizar').disabled = !state.provinciaActual;
       updateAnalizarState();
     }
@@ -3217,6 +3259,14 @@
   }
   $('btn-bajar-json').addEventListener('click', generarClientesJson);
 
+  // Al entrar a la web (una vez desbloqueado el acceso) se cargan TODAS las provincias
+  window.__arrancarCarga = () => {
+    if (window.__cargaArrancada) return; window.__cargaArrancada = true;
+    if (state.provinciaActual) return;
+    $('sel-provincia-global').value = 'TODAS';
+    $('sel-provincia-global').dispatchEvent(new Event('change'));
+  };
+
   $('btn-actualizar').addEventListener('click', async () => {
     if (state.provinciaActual) await cargarDatosDeProvincia(state.provinciaActual);
   });
@@ -3256,6 +3306,7 @@
     chipN.textContent = info.nombre || '';
     document.body.classList.remove('acc-locked'); chip.style.display = '';
     pintarResta(); if (timer) clearInterval(timer); timer = setInterval(pintarResta, 15000);
+    if (window.__arrancarCarga) window.__arrancarCarga();
   }
   var MOTIVOS = {
     CODIGO_INVALIDO: 'Código incorrecto. Revisalo y probá de nuevo.',
