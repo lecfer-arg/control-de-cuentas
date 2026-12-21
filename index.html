@@ -667,6 +667,24 @@
   .det-body td { border-bottom-color: #F0F2F6 !important; }
   /* Encabezado fijo de las tablas con scroll: fondo opaco para que las filas no se superpongan */
   .table-scroll table.ledger thead th { background: #fff !important; position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 var(--paper-line); }
+  /* Jerarquía del tablero: KPIs más compactos y distribución en filas */
+  .dash-body .dash-kpis { gap: 10px !important; margin-bottom: 12px !important; }
+  .dash-body .kpi { padding: 10px 14px !important; }
+  .dash-body .kpi .k-lbl { font-size: 10.5px !important; }
+  .dash-body .kpi .k-val { font-size: 22px !important; font-weight: 400 !important; margin-top: 2px !important; }
+  .dash-body .kpi .k-val small { font-size: 12.5px !important; }
+  .dash-body .kpi .k-sub { font-size: 11.5px !important; margin-top: 2px !important; }
+  .dash-body .kpi .k-bar { height: 4px !important; margin-top: 6px !important; }
+  .dist-rows { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; }
+  .dist-row { display: grid; grid-template-columns: 150px 1fr 120px; align-items: center; gap: 12px; font-size: 12.5px; color: var(--graphite); }
+  .dist-row .dr-lbl { display: flex; align-items: center; white-space: nowrap; }
+  .dist-row .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; flex: none; }
+  .dist-row .dr-track { height: 5px; background: #EEF0F5; border-radius: 99px; overflow: hidden; }
+  .dist-row .dr-track i { display: block; height: 100%; border-radius: 99px; }
+  .dist-row .dr-val { text-align: right; white-space: nowrap; }
+  .dist-row .dr-val b { color: var(--ink); font-weight: 700; margin-right: 4px; }
+  .dist-row .dr-val em { font-style: normal; color: var(--graphite-soft); }
+  @media (max-width: 560px) { .dist-row { grid-template-columns: 120px 1fr 96px; gap: 8px; } }
 </style>
 </head>
 <body class="acc-locked">
@@ -683,7 +701,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V81</span>
+  <span class="version-badge">V82</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2261,10 +2279,10 @@
     const distTotal = distMeta.reduce((a, m) => a + (globalCounts[m[0]] || 0), 0);
     const distHtml = distTotal > 0 ? `
       <div class="dash-sec">Distribución de clientes (${distTotal})</div>
-      <div class="dist-bar">${distMeta.filter(m => globalCounts[m[0]]).map(m =>
-        `<i style="width:${(globalCounts[m[0]] / distTotal * 100).toFixed(2)}%; background:${m[2]};" title="${m[1]}: ${globalCounts[m[0]]}"></i>`).join('')}</div>
-      <div class="dist-legend">${distMeta.filter(m => globalCounts[m[0]]).map(m =>
-        `<span><span class="dot" style="background:${m[2]};"></span>${m[1]} <b>${globalCounts[m[0]]}</b> (${fmtPct(pct1(globalCounts[m[0]], distTotal))}%)</span>`).join('')}</div>` : '';
+      <div class="dist-rows">${distMeta.filter(m => globalCounts[m[0]]).sort((x, y) => globalCounts[y[0]] - globalCounts[x[0]]).map(m => {
+        const pc = pct1(globalCounts[m[0]], distTotal);
+        return `<div class="dist-row"><span class="dr-lbl"><span class="dot" style="background:${m[2]};"></span>${m[1]}</span><span class="dr-track"><i style="width:${Math.max(pc, 0.4)}%; background:${m[2]};"></i></span><span class="dr-val"><b>${globalCounts[m[0]]}</b> <em>${fmtPct(pc)}%</em></span></div>`;
+      }).join('')}</div>` : '';
     const pctGrupos = pct1(gruposActivosSet.size, gruposTotalSet.size);
     const gruposKpi = `<div class="kpi"><div class="k-lbl">Grupos empresarios activos</div>
         <div class="k-val">${gruposActivosSet.size} <small>/ ${gruposTotalSet.size}</small></div>
