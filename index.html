@@ -701,7 +701,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V83</span>
+  <span class="version-badge">V84</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2577,31 +2577,8 @@
       const btnXlsActivos = crearBotonXLS('button', 'Descargar el listado de clientes activos en Excel');
       tituloIzq.appendChild(btnPdfActivos); tituloIzq.appendChild(btnXlsActivos);
       tituloBarra.appendChild(tituloIzq);
-      let listaVisible = activosCorrectos, filtroTxt = '';
+      let listaVisible = activosCorrectos;
 
-      // Buscador (lupa) — filtra por Grupo o Cliente, coincidencia exacta, solo en esta pestaña
-      const buscadorWrap = el('div');
-      buscadorWrap.style.cssText = 'display:flex; align-items:center; gap:6px; position:relative;';
-      const btnLupa = el('button', null, '🔍');
-      btnLupa.type = 'button';
-      btnLupa.style.cssText = 'background:none; border:none; cursor:pointer; font-size:16px; padding:4px;';
-      const cajaBusqueda = el('div');
-      cajaBusqueda.style.cssText = 'display:none; align-items:center; gap:6px;';
-      const selTipoBusqueda = el('select');
-      selTipoBusqueda.style.cssText = 'width:auto; padding:6px 8px; font-size:12.5px;';
-      selTipoBusqueda.innerHTML = `<option value="cliente">Cliente</option><option value="grupo">Grupo</option>`;
-      const inputBusqueda = el('input');
-      inputBusqueda.type = 'text'; inputBusqueda.placeholder = 'Número...';
-      inputBusqueda.style.cssText = 'width:120px; padding:6px 8px; font-size:12.5px; border:1px solid #D5D9E2; border-radius:3px;';
-      const btnLimpiar = el('button', null, '✕');
-      btnLimpiar.type = 'button';
-      btnLimpiar.style.cssText = 'background:none; border:none; cursor:pointer; color:var(--stamp-red); font-size:13px; padding:4px;';
-      cajaBusqueda.appendChild(selTipoBusqueda);
-      cajaBusqueda.appendChild(inputBusqueda);
-      cajaBusqueda.appendChild(btnLimpiar);
-      buscadorWrap.appendChild(btnLupa);
-      buscadorWrap.appendChild(cajaBusqueda);
-      tituloBarra.appendChild(buscadorWrap);
       activosWrap.appendChild(tituloBarra);
       const bajadaActivos = el('div', 'field-hint', 'Hacé clic en un cliente para ver el detalle de su cuenta, o en el grupo / colegio para ver el listado de pasajeros y sus condiciones');
       bajadaActivos.style.cssText = 'margin:-4px 0 10px;';
@@ -2611,7 +2588,7 @@
       activosWrap.appendChild(tablaContenedor);
 
       function renderTablaActivos(lista, mostrarConteoGrupo) {
-        listaVisible = lista; filtroTxt = mostrarConteoGrupo ? '' : ' - filtrado por ' + (selTipoBusqueda.value === 'grupo' ? 'grupo ' : 'cliente ') + inputBusqueda.value.trim();
+        listaVisible = lista;
         tablaContenedor.innerHTML = '';
         if (!data.validation) {
           tablaContenedor.appendChild(el('div', 'empty-note', 'Sin archivo de saldos asociado a esta pestaña — no se puede confirmar qué clientes están correctos.'));
@@ -2652,32 +2629,13 @@
         tablaContenedor.appendChild(scrollAct);
       }
 
-      function aplicarBusqueda() {
-        const val = inputBusqueda.value.trim();
-        if (!val) { renderTablaActivos(activosCorrectos, true); return; }
-        const tipo = selTipoBusqueda.value;
-        const filtrada = activosCorrectos.filter(r => tipo === 'grupo' ? String(r.codGru) === val : String(r.cod) === val);
-        renderTablaActivos(filtrada, false);
-      }
-
-      btnLupa.addEventListener('click', () => {
-        cajaBusqueda.style.display = cajaBusqueda.style.display === 'none' ? 'flex' : 'none';
-        if (cajaBusqueda.style.display === 'flex') inputBusqueda.focus();
-      });
-      inputBusqueda.addEventListener('input', aplicarBusqueda);
-      selTipoBusqueda.addEventListener('change', aplicarBusqueda);
-      btnLimpiar.addEventListener('click', () => {
-        inputBusqueda.value = '';
-        renderTablaActivos(activosCorrectos, true);
-      });
-
       renderTablaActivos(activosCorrectos, true);
       const genActivos = () => {
         const obs = (r) => r.estado === 'GANADOR SORTEO' ? 'Ganador de Sorteo' : (r.esLib && r.estado === 'DEUDA SALDADA') ? 'Con beneficios - saldo 0' : r.estado === 'SIN PAGOS' ? 'Cliente sin pagos' : r.estado === 'DEUDA SALDADA' ? 'Deuda saldada' : '';
         const conProv = hayProv();
         return {
           titulo: `${n} - Detalle general de clientes activos`,
-          subtitulo: `${listaVisible.length} cliente${listaVisible.length === 1 ? '' : 's'} activo${listaVisible.length === 1 ? '' : 's'}${filtroTxt}${!conProv && state.provinciaActual ? ' - ' + nomProv(state.provinciaActual) : ''}`,
+          subtitulo: `${listaVisible.length} cliente${listaVisible.length === 1 ? '' : 's'} activo${listaVisible.length === 1 ? '' : 's'}${!conProv && state.provinciaActual ? ' - ' + nomProv(state.provinciaActual) : ''}`,
           head: [...(conProv ? ['Provincia'] : []), 'Grupo', 'Colegio', 'Destino', 'Código', 'Nombre', 'Viajes', 'Último pago', 'CAU', 'FAC', 'Observaciones'],
           body: listaVisible.map(r => [...(conProv ? [nomProv(r.provincia)] : []), r.codGru, r.colegio || '-', r.destino || '-', r.cod, r.nombre || '', r.viajes, r.ultimoPago ? fmtDate(r.ultimoPago) : '-', (r.cauMonto || 0) > 0 ? 'Sí' : 'No', r.tieneFacActivo ? 'Sí' : 'No', obs(r)]),
           horizontal: true, derecha: [conProv ? 6 : 5], archivo: `${n} detalle clientes activos`, hoja: 'Clientes activos'
