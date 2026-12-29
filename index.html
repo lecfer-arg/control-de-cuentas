@@ -705,7 +705,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V86</span>
+  <span class="version-badge">V87</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1031,7 +1031,7 @@
 
     const ajd = sumWhere(bloque, 'DEBE', ['AJD']);
     const ajdCancela = Math.abs(ajd - credito) < 0.05 && credito > 0;
-    const tpaC = sumWhere(bloque, 'DEBE', ['CAU', 'DIN', 'RTC', 'ACT', 'TSC', 'N/D', 'FVR']);
+    const tpaC = sumWhere(bloque, 'DEBE', ['CAU', 'DIN', 'RTC', 'ACT', 'N/D', 'FVR']);
     // N/C solo se usa para anular una FAC previa con ESTADO = CAN (cancelada).
     // Igual que FAC/CIN, no es un descuento real al cliente, por eso no entra en CONOCIDOS
     // ni se trata nunca como tipo de descuento (ver config.tiposDescuento más abajo).
@@ -1048,7 +1048,9 @@
     const recB = sumWhere(bloque, 'HABER', ['REC', 'RSC']);
     const recE = recsEntre.reduce((a, r) => a + (r.HABER || 0), 0);
     const rei = sumWhere(bloque, 'DEBE', ['REI']) + sumWhere(bloque, 'HABER', ['REI']);
-    const pagado = recB + recE - rei;
+    // TSC (transferencia de saldo cliente) dentro del viaje: no es deuda, se descuenta de lo abonado
+    const tscB = sumWhere(bloque, 'DEBE', ['TSC']);
+    const pagado = recB + recE - rei - tscB;
     const dinV = sumWhere(bloque, 'DEBE', ['DIN']);
     return { tpa, pagado, din: dinV };
   }
@@ -2700,11 +2702,12 @@
     const ultima = filas.length ? filas[filas.length - 1] : null;
     const totD = filas.reduce((a, x) => a + (x.DEBE || 0), 0), totH = filas.reduce((a, x) => a + (x.HABER || 0), 0);
     const saldoActual = ultima && isFinite(ultima.SALDO) && ultima.SALDO !== 0 ? ultima.SALDO : (totD - totH);
-    // Total abonado: suma de los pagos (REC/RSC, columna Haber) menos los reintegros (REI, columna Debe)
+    // Total abonado: suma de los pagos (REC/RSC, columna Haber) menos los reintegros (REI) y las transferencias de saldo (TSC), columna Debe
     const totalAbonado = filas.reduce((a, x) => {
       const t = String(x.T_COMP || '').trim().toUpperCase();
       if (t === 'REC' || t === 'RSC') return a + (x.HABER || 0);
       if (t === 'REI') return a - (x.DEBE || 0);
+      if (t === 'TSC') return a - (x.DEBE || 0); // transferencia de saldo a otra cuenta: se descuenta de lo abonado
       return a;
     }, 0);
     const fmtM = (v) => (v ? esc(fmtNum(v, moneda)) : '');
