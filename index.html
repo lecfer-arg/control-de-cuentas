@@ -689,6 +689,13 @@
   .dist-row .dr-val b { color: var(--ink); font-weight: 700; margin-right: 4px; }
   .dist-row .dr-val em { font-style: normal; color: var(--graphite-soft); }
   @media (max-width: 560px) { .dist-row { grid-template-columns: 120px 1fr 96px; gap: 8px; } }
+  /* Sección ALTAS ON LINE: verde oscuro para diferenciarla */
+  .altas-panel .section-title, .altas-panel .grp-title h2 { color: #14532D !important; }
+  .altas-panel .section-title { border-bottom: 2px solid #14532D !important; }
+  .altas-panel table.ledger thead th, .altas-panel table.grp-tabla thead th { background: #14532D !important; color: #fff !important; border-bottom: none !important; }
+  .altas-panel .empty-note { background: #EEF6F0 !important; border-color: #B7D4BF !important; color: #2F5D3F !important; }
+  .altas-panel a.cli-link { color: #14532D !important; }
+  .altas-panel .grp-sub { color: #2F5D3F !important; }
 </style>
 </head>
 <body class="acc-locked">
@@ -705,7 +712,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V89</span>
+  <span class="version-badge">V91</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2242,45 +2249,76 @@
 
   // Sección ALTAS ON LINE: clientes nuevos o reactivados que esperan el pago de la seña (grupo 999999)
   const PROV_LETRA = { T: 'Tucumán', K: 'Catamarca', J: 'Jujuy', S: 'Salta' };
+  // Una alta es válida si está en el grupo 999999 y su grupo empresario de referencia tiene el formato correcto (AA-P-EGR-XXX-...)
+  function altasValidas() {
+    const out = [];
+    (state.altasOnline || []).forEach(a => {
+      if (String(a.codGru).trim() !== '999999') return;
+      const emp = String(a.grupoEmp || '');
+      const m = emp.toUpperCase().match(/^\s*\d{2}\s*-\s*([A-Z])\s*-\s*EGR\s*-\s*[A-Z]{2,5}/);
+      if (!m || !PROV_LETRA[m[1]]) return;
+      out.push({ a, prov: PROV_LETRA[m[1]], dest: getDestinoInfo(emp).label, cole: getColegioFromNombre(emp) });
+    });
+    return out;
+  }
+  function abrirDetalleAltas(titulo, sub, filas) {
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const ov = document.createElement('div');
+    ov.className = 'grp-overlay altas-panel';
+    ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
+      <button class="grp-back" type="button">← Volver</button>
+      <div class="grp-title"><div class="grp-title-row"><h2>${esc(titulo)}</h2></div><div class="grp-sub">${esc(sub)}</div></div>
+      <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Provincia</th><th>Colegio</th><th>Destino</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>
+      <tbody>${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.prov)}</td><td>${esc(f.cole)}</td><td>${esc(f.dest)}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td></tr>`).join('')}</tbody></table></div>
+    </div>`;
+    document.body.appendChild(ov);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const cerrar = () => { ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') cerrar(); };
+    document.addEventListener('keydown', onKey);
+    ov.querySelector('.grp-back').addEventListener('click', cerrar);
+  }
   function armarAltasOnline(pn) {
     const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const lista = state.altasOnline || [];
-    pn.appendChild(el('div', 'section-title', `ALTAS ON LINE (${lista.length})`));
-    if (!lista.length) { pn.appendChild(el('div', 'empty-note', 'No hay clientes en ALTAS ON LINE por ahora.')); return; }
-    pn.appendChild(el('div', 'empty-note', 'Clientes nuevos o reactivados con contrato firmado. Quedan en el grupo 999999 hasta que paguen la seña y se pasen a su grupo empresario.'));
-    // Datos de cada alta (provincia / destino / colegio salen del nombre del grupo empresario)
-    const filas = lista.map(a => {
-      const emp = a.grupoEmp;
-      const letra = (String(emp).toUpperCase().match(/^\s*\d{2}\s*-\s*([A-Z])\s*-/) || [])[1];
-      return { a, sinGrupo: !emp, prov: emp ? (PROV_LETRA[letra] || '-') : '-', dest: emp ? getDestinoInfo(emp).label : '-', cole: emp ? getColegioFromNombre(emp) : '-' };
-    });
-    // Resumen: provincia x destino, y aparte los que no tienen grupo empresario
-    const conGrupo = filas.filter(f => !f.sinGrupo), sinId = filas.filter(f => f.sinGrupo);
-    const destinos = [...new Set(conGrupo.map(f => f.dest))];
+    const filas = altasValidas();
+    pn.classList.add('altas-panel');
+    pn.appendChild(el('div', 'section-title', `ALTAS ON LINE (${filas.length})`));
+    if (!filas.length) { pn.appendChild(el('div', 'empty-note', 'No hay clientes en ALTAS ON LINE por ahora.')); return; }
+    pn.appendChild(el('div', 'empty-note', 'Clientes nuevos o reactivados con contrato firmado. Quedan en el grupo 999999 hasta que paguen la seña y se pasen a su grupo empresario. Hacé clic en una provincia o en un colegio para ver su detalle.'));
+    // Resumen provincia x destino
+    const destinos = [...new Set(filas.map(f => f.dest))];
     const orden = ['Tucumán', 'Salta', 'Jujuy', 'Catamarca'];
-    const provs = [...new Set(conGrupo.map(f => f.prov))].sort((x, y) => (orden.indexOf(x) < 0 ? 99 : orden.indexOf(x)) - (orden.indexOf(y) < 0 ? 99 : orden.indexOf(y)));
-    const cnt = (fn) => conGrupo.filter(fn).length;
-    let h = '<thead><tr><th>Resumen</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
+    const provs = [...new Set(filas.map(f => f.prov))].sort((x, y) => orden.indexOf(x) - orden.indexOf(y));
+    const cnt = (fn) => filas.filter(fn).length;
+    let h = '<thead><tr><th>Provincia</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
     provs.forEach(pv => {
-      h += `<tr><td>${esc(pv === '-' ? 'Provincia no reconocida' : pv)}</td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${cnt(f => f.prov === pv)}</b></td></tr>`;
+      h += `<tr><td><a class="cli-link" data-prov="${esc(pv)}">${esc(pv)}</a></td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${cnt(f => f.prov === pv)}</b></td></tr>`;
     });
-    if (conGrupo.length) h += '<tr style="background:#F4F6FB;"><td><b>Total con grupo empresario</b></td>' + destinos.map(d => `<td class="num"><b>${cnt(f => f.dest === d)}</b></td>`).join('') + `<td class="num"><b>${conGrupo.length}</b></td></tr>`;
-    h += `<tr><td>Sin identificar <span style="color:#8A90A2;">(sin grupo empresario)</span></td><td class="num" colspan="${destinos.length}" style="text-align:right;"></td><td class="num"><b>${sinId.length}</b></td></tr></tbody>`;
+    h += '<tr style="background:#F4F6FB;"><td><b>Total</b></td>' + destinos.map(d => `<td class="num"><b>${cnt(f => f.dest === d)}</b></td>`).join('') + `<td class="num"><b>${filas.length}</b></td></tr></tbody>`;
     const resWrap = el('div', 'table-scroll'); resWrap.style.marginBottom = '18px';
     const rt = document.createElement('table'); rt.className = 'ledger'; rt.innerHTML = h;
     resWrap.appendChild(rt); pn.appendChild(resWrap);
+    rt.querySelectorAll('a[data-prov]').forEach(a => a.addEventListener('click', () => {
+      const pv = a.getAttribute('data-prov');
+      abrirDetalleAltas(`ALTAS ON LINE — ${pv}`, `${cnt(f => f.prov === pv)} cliente(s) en el grupo 999999 esperando pago para activar`, filas.filter(f => f.prov === pv));
+    }));
 
     const wrap = el('div', 'table-scroll');
     const t = document.createElement('table'); t.className = 'ledger';
     t.innerHTML = '<thead><tr><th>Provincia</th><th>Grupo</th><th>Colegio</th><th>Destino</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>';
     const tb = document.createElement('tbody');
-    filas.forEach(f => {
-      const a = f.a, prov = f.prov, dest = f.dest, cole = f.cole;
+    filas.forEach((f, i) => {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${esc(prov)}</td><td>${esc(a.codGru || '999999')}</td><td>${esc(cole)}</td><td>${esc(dest)}</td><td>${esc(a.cod)}</td><td>${esc(a.nombre)}</td><td>Esperando pago para activar</td>`;
+      tr.innerHTML = `<td>${esc(f.prov)}</td><td>999999</td><td><a class="cli-link" data-i="${i}">${esc(f.cole)}</a></td><td>${esc(f.dest)}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td>`;
       tb.appendChild(tr);
     });
     t.appendChild(tb); wrap.appendChild(t); pn.appendChild(wrap);
+    tb.querySelectorAll('a[data-i]').forEach(a => a.addEventListener('click', () => {
+      const f0 = filas[+a.getAttribute('data-i')];
+      const mismos = filas.filter(f => f.prov === f0.prov && f.cole === f0.cole);
+      abrirDetalleAltas(`ALTAS ON LINE — ${f0.cole}`, `${f0.prov} · ${f0.dest} · ${mismos.length} pasajero(s) esperando pago para activar`, mismos);
+    }));
   }
   const ESPECIALES = [{ id: '__ALTAS_ONLINE', nombre: 'ALTAS ON LINE' }, { id: '__NO_VIAJA', nombre: 'NO VIAJA (BAJAS)' }];
   function renderResults() {
