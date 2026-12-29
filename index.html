@@ -705,7 +705,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V85</span>
+  <span class="version-badge">V86</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2610,7 +2610,7 @@
         const scrollAct = el('div', 'table-scroll');
         const tableAct = el('table', 'ledger');
         tableAct.innerHTML = `<thead><tr>
-          ${thProv()}<th>${labelGrupo}</th><th>Colegio</th><th>Destino</th><th>Código</th><th>Nombre</th><th class="num">Viajes</th>
+          ${thProv()}<th>${labelGrupo}</th><th>Colegio</th><th>Destino</th><th>Código</th><th>Nombre</th><th class="num">Saldo</th><th class="num">Viajes</th>
           <th>Último Pago Registrado</th><th>CAU (viaje actual)</th><th>FAC (viaje actual)</th><th>Observaciones</th>
         </tr></thead>`;
         const tbodyAct = el('tbody');
@@ -2622,6 +2622,7 @@
           else if (r.estado === 'SIN PAGOS') obsSimple = 'Cliente sin pagos';
           else if (r.estado === 'DEUDA SALDADA') obsSimple = 'Deuda saldada';
           tr.innerHTML = `${tdProv(r.provincia)}<td><a class="cli-link grp-link">${r.codGru}</a></td><td><a class="cli-link grp-link">${r.colegio || '—'}</a></td><td>${r.destino || '—'}</td><td><a class="cli-link" data-cod="${r.cod}">${r.cod}</a></td><td><a class="cli-link" data-cod="${r.cod}">${r.nombre}</a></td>
+            <td class="num">${fmtNum(saldoCliente(r, data), data.moneda)}</td>
             <td class="num">${r.viajes}</td>
             <td>${r.ultimoPago ? fmtDate(r.ultimoPago) : '—'}</td>
             <td style="text-align:center;">${(r.cauMonto || 0) > 0 ? '✓' : '✗'}</td>
@@ -2643,9 +2644,9 @@
         return {
           titulo: `${n} - Detalle general de clientes activos`,
           subtitulo: `${listaVisible.length} cliente${listaVisible.length === 1 ? '' : 's'} activo${listaVisible.length === 1 ? '' : 's'}${!conProv && state.provinciaActual ? ' - ' + nomProv(state.provinciaActual) : ''}`,
-          head: [...(conProv ? ['Provincia'] : []), 'Grupo', 'Colegio', 'Destino', 'Código', 'Nombre', 'Viajes', 'Último pago', 'CAU', 'FAC', 'Observaciones'],
-          body: listaVisible.map(r => [...(conProv ? [nomProv(r.provincia)] : []), r.codGru, r.colegio || '-', r.destino || '-', r.cod, r.nombre || '', r.viajes, r.ultimoPago ? fmtDate(r.ultimoPago) : '-', (r.cauMonto || 0) > 0 ? 'Sí' : 'No', r.tieneFacActivo ? 'Sí' : 'No', obs(r)]),
-          horizontal: true, derecha: [conProv ? 6 : 5], archivo: `${n} detalle clientes activos`, hoja: 'Clientes activos'
+          head: [...(conProv ? ['Provincia'] : []), 'Grupo', 'Colegio', 'Destino', 'Código', 'Nombre', 'Saldo', 'Viajes', 'Último pago', 'CAU', 'FAC', 'Observaciones'],
+          body: listaVisible.map(r => [...(conProv ? [nomProv(r.provincia)] : []), r.codGru, r.colegio || '-', r.destino || '-', r.cod, r.nombre || '', fmtNum(saldoCliente(r, data), data.moneda), r.viajes, r.ultimoPago ? fmtDate(r.ultimoPago) : '-', (r.cauMonto || 0) > 0 ? 'Sí' : 'No', r.tieneFacActivo ? 'Sí' : 'No', obs(r)]),
+          horizontal: true, derecha: [conProv ? 6 : 5, conProv ? 7 : 6], archivo: `${n} detalle clientes activos`, hoja: 'Clientes activos'
         };
       };
       conectarPDF(btnPdfActivos, genActivos); conectarXLS(btnXlsActivos, genActivos);
@@ -2814,6 +2815,14 @@
   }
 
   // ---------- Pantalla: listado de pasajeros de un grupo + condiciones ----------
+  // Saldo actual del cliente (mismo criterio que el detalle: último SALDO de la cuenta, o Debe - Haber)
+  function saldoCliente(r, data) {
+    const filas = ((data.rowsByCli || {})[r.rowKey || String(r.cod).trim()] || []).slice();
+    filas.sort((a, b) => (a.FECHA_EMIS - b.FECHA_EMIS));
+    const ultima = filas.length ? filas[filas.length - 1] : null;
+    const totD = filas.reduce((a, x) => a + (x.DEBE || 0), 0), totH = filas.reduce((a, x) => a + (x.HABER || 0), 0);
+    return ultima && isFinite(ultima.SALDO) && ultima.SALDO !== 0 ? ultima.SALDO : (totD - totH);
+  }
   function abrirListadoGrupo(r0, data, nombreHoja, activosLista) {
     const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const moneda = data.moneda;
@@ -2879,12 +2888,12 @@
       const conTodos = chk.checked;
       const filas = (conTodos ? todos : activos).slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
       ov.__filas = filas; ov.querySelector('#grp-count').textContent = filas.length;
-      ov.querySelector('#grp-thead').innerHTML = `<th class="num">N°</th><th>N° cliente</th><th>Nombre completo</th><th>DNI</th><th>Último pago registrado</th>${conTodos ? '<th>Estado</th>' : ''}`;
+      ov.querySelector('#grp-thead').innerHTML = `<th class="num">N°</th><th>N° cliente</th><th>Nombre completo</th><th>DNI</th><th>Último pago registrado</th><th class="num">Saldo</th>${conTodos ? '<th>Estado</th>' : ''}`;
       ov.querySelector('#grp-tbody').innerHTML = filas.map((r, i) => `<tr>
         <td class="num">${i + 1}</td><td><a class="cli-link" data-cod="${esc(r.cod)}">${esc(r.cod)}</a></td><td><a class="cli-link" data-cod="${esc(r.cod)}">${esc(r.nombre)}</a></td>
         <td>${esc(dniDe(r.cod)) || '<span style="color:#8A90A2;">no registrado</span>'}</td>
-        <td>${r.ultimoPago ? esc(fmtDate(r.ultimoPago)) : '—'}</td>${conTodos ? `<td>${esc(r.estado || '')}</td>` : ''}</tr>`).join('')
-        || `<tr><td colspan="6" style="text-align:center; color:#8A90A2; padding:16px;">No hay pasajeros para mostrar.</td></tr>`;
+        <td>${r.ultimoPago ? esc(fmtDate(r.ultimoPago)) : '—'}</td><td class="num">${esc(fmtNum(saldoCliente(r, data), moneda))}</td>${conTodos ? `<td>${esc(r.estado || '')}</td>` : ''}</tr>`).join('')
+        || `<tr><td colspan="7" style="text-align:center; color:#8A90A2; padding:16px;">No hay pasajeros para mostrar.</td></tr>`;
       ov.querySelectorAll('#grp-tbody .cli-link').forEach((a, i) => a.addEventListener('click', () => abrirDetalleCliente(filas[Math.floor(i / 2)], data, nombreHoja)));
     };
     const btnPdfG = crearBotonPDF('button', 'Descargar este listado en PDF (A4)'), btnXlsG = crearBotonXLS('button', 'Descargar este listado en Excel');
@@ -2903,9 +2912,9 @@
       return {
         titulo: `${r0.colegio || '-'} - Grupo ${r0.codGru}`,
         subtitulo: `${nombreHoja} - ${filas.length} pasajero${filas.length === 1 ? '' : 's'}${conTodos ? ' (incluye dados de baja y otros estados)' : ' activos'}`,
-        info, head: ['N°', 'N° cliente', 'Nombre completo', 'DNI', 'Último pago registrado', ...(conTodos ? ['Estado'] : [])],
-        body: filas.map((r, i) => [i + 1, r.cod, r.nombre || '', dniDe(r.cod) || 'no registrado', r.ultimoPago ? fmtDate(r.ultimoPago) : '-', ...(conTodos ? [r.estado || ''] : [])]),
-        horizontal: false, derecha: [0], archivo: `${nombreHoja} grupo ${r0.codGru} ${r0.colegio || ''}`, hoja: 'Pasajeros'
+        info, head: ['N°', 'N° cliente', 'Nombre completo', 'DNI', 'Último pago registrado', 'Saldo', ...(conTodos ? ['Estado'] : [])],
+        body: filas.map((r, i) => [i + 1, r.cod, r.nombre || '', dniDe(r.cod) || 'no registrado', r.ultimoPago ? fmtDate(r.ultimoPago) : '-', fmtNum(saldoCliente(r, data), moneda), ...(conTodos ? [r.estado || ''] : [])]),
+        horizontal: false, derecha: [0, 5], archivo: `${nombreHoja} grupo ${r0.codGru} ${r0.colegio || ''}`, hoja: 'Pasajeros'
       };
     };
     conectarPDF(btnPdfG, genGrupo); conectarXLS(btnXlsG, genGrupo);
