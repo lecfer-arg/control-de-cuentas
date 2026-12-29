@@ -705,7 +705,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V87</span>
+  <span class="version-badge">V89</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1412,6 +1412,7 @@
     gruposNoReconocidos: [], // [{codGru, nombre, code}]
     provinciaActual: '',
     vendedorPorGrupo: new Map(), // código de grupo (sin ceros a la izquierda) -> texto crudo de "VENDIDO POR" (pestaña VENDEDORES)
+    altasOnline: [], // pestaña "ALTAS ON LINE" de Condiciones
     dniPorCliente: new Map(), // código de cliente -> nro. de documento (pestaña "CL + DNI + GRUPO" de Condiciones)
     activeTab: null,
   };
@@ -1725,10 +1726,25 @@
     m.forEach(v => normalizarVendedor(v)); // fija la etiqueta de cada vendedor/dupla según el orden de la planilla
     return m;
   }
+  // Pestaña ALTAS ON LINE de Condiciones: COD GRUPO | ALTAS ON LINE | COD CLIENTE | CLIENTE | GRUPO EMPRESARIO
+  async function leerAltasOnline() {
+    const titles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
+    const t = titles.find(x => /ALTAS/i.test(x));
+    if (!t) throw new Error('no se encontró la pestaña "ALTAS ON LINE" en Condiciones');
+    const vals = (await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [t]))[t] || [];
+    if (!vals.length) return [];
+    const hdr = vals[0].map(h => String(h || '').trim().toUpperCase());
+    const ix = (re, def) => { const i = hdr.findIndex(h => re.test(h)); return i < 0 ? def : i; };
+    const iGru = ix(/^COD.*GRUPO/, 0), iCod = ix(/^COD.*CLIENTE/, 2), iCli = ix(/^CLIENTE/, 3), iEmp = ix(/GRUPO\s+EMPRESARIO/, 4);
+    const txt = (v) => String(v == null ? '' : v).trim();
+    return vals.slice(1).map(r => ({ codGru: txt(r[iGru]), cod: txt(r[iCod]), nombre: txt(r[iCli]), grupoEmp: txt(r[iEmp]) })).filter(x => x.cod);
+  }
   async function cargarDnisEnEstado() {
     let msg;
     try { state.dniPorCliente = await leerDnis(); msg = `${state.dniPorCliente.size} DNI cargados`; }
     catch (err) { state.dniPorCliente = new Map(); msg = `⚠ sin DNI (${err.message})`; }
+    try { state.altasOnline = await leerAltasOnline(); msg += ` · ${state.altasOnline.length} altas on line`; }
+    catch (err) { state.altasOnline = []; msg += ` · ⚠ sin altas on line (${err.message})`; }
     try { state.vendedorPorGrupo = await leerVendedores(); msg += ` · ${state.vendedorPorGrupo.size} grupos con vendedor`; }
     catch (err) { state.vendedorPorGrupo = new Map(); msg += ` · ⚠ sin vendedores (${err.message})`; }
     return msg;
@@ -2224,6 +2240,48 @@
     });
   })();
 
+  // Sección ALTAS ON LINE: clientes nuevos o reactivados que esperan el pago de la seña (grupo 999999)
+  const PROV_LETRA = { T: 'Tucumán', K: 'Catamarca', J: 'Jujuy', S: 'Salta' };
+  function armarAltasOnline(pn) {
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const lista = state.altasOnline || [];
+    pn.appendChild(el('div', 'section-title', `ALTAS ON LINE (${lista.length})`));
+    if (!lista.length) { pn.appendChild(el('div', 'empty-note', 'No hay clientes en ALTAS ON LINE por ahora.')); return; }
+    pn.appendChild(el('div', 'empty-note', 'Clientes nuevos o reactivados con contrato firmado. Quedan en el grupo 999999 hasta que paguen la seña y se pasen a su grupo empresario.'));
+    // Datos de cada alta (provincia / destino / colegio salen del nombre del grupo empresario)
+    const filas = lista.map(a => {
+      const emp = a.grupoEmp;
+      const letra = (String(emp).toUpperCase().match(/^\s*\d{2}\s*-\s*([A-Z])\s*-/) || [])[1];
+      return { a, sinGrupo: !emp, prov: emp ? (PROV_LETRA[letra] || '-') : '-', dest: emp ? getDestinoInfo(emp).label : '-', cole: emp ? getColegioFromNombre(emp) : '-' };
+    });
+    // Resumen: provincia x destino, y aparte los que no tienen grupo empresario
+    const conGrupo = filas.filter(f => !f.sinGrupo), sinId = filas.filter(f => f.sinGrupo);
+    const destinos = [...new Set(conGrupo.map(f => f.dest))];
+    const orden = ['Tucumán', 'Salta', 'Jujuy', 'Catamarca'];
+    const provs = [...new Set(conGrupo.map(f => f.prov))].sort((x, y) => (orden.indexOf(x) < 0 ? 99 : orden.indexOf(x)) - (orden.indexOf(y) < 0 ? 99 : orden.indexOf(y)));
+    const cnt = (fn) => conGrupo.filter(fn).length;
+    let h = '<thead><tr><th>Resumen</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
+    provs.forEach(pv => {
+      h += `<tr><td>${esc(pv === '-' ? 'Provincia no reconocida' : pv)}</td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${cnt(f => f.prov === pv)}</b></td></tr>`;
+    });
+    if (conGrupo.length) h += '<tr style="background:#F4F6FB;"><td><b>Total con grupo empresario</b></td>' + destinos.map(d => `<td class="num"><b>${cnt(f => f.dest === d)}</b></td>`).join('') + `<td class="num"><b>${conGrupo.length}</b></td></tr>`;
+    h += `<tr><td>Sin identificar <span style="color:#8A90A2;">(sin grupo empresario)</span></td><td class="num" colspan="${destinos.length}" style="text-align:right;"></td><td class="num"><b>${sinId.length}</b></td></tr></tbody>`;
+    const resWrap = el('div', 'table-scroll'); resWrap.style.marginBottom = '18px';
+    const rt = document.createElement('table'); rt.className = 'ledger'; rt.innerHTML = h;
+    resWrap.appendChild(rt); pn.appendChild(resWrap);
+
+    const wrap = el('div', 'table-scroll');
+    const t = document.createElement('table'); t.className = 'ledger';
+    t.innerHTML = '<thead><tr><th>Provincia</th><th>Grupo</th><th>Colegio</th><th>Destino</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>';
+    const tb = document.createElement('tbody');
+    filas.forEach(f => {
+      const a = f.a, prov = f.prov, dest = f.dest, cole = f.cole;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${esc(prov)}</td><td>${esc(a.codGru || '999999')}</td><td>${esc(cole)}</td><td>${esc(dest)}</td><td>${esc(a.cod)}</td><td>${esc(a.nombre)}</td><td>Esperando pago para activar</td>`;
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb); wrap.appendChild(t); pn.appendChild(wrap);
+  }
   const ESPECIALES = [{ id: '__ALTAS_ONLINE', nombre: 'ALTAS ON LINE' }, { id: '__NO_VIAJA', nombre: 'NO VIAJA (BAJAS)' }];
   function renderResults() {
     const container = $('resultados');
@@ -2373,6 +2431,7 @@
     ESPECIALES.forEach(e => {
       const pn = el('div', 'results-panel' + (e.id === state.activeTab ? ' active' : ''));
       pn.style.cssText = 'background:var(--paper-raised); border:1px solid var(--paper-line); border-top:none; border-radius:0 0 3px 3px; padding:22px; box-shadow: var(--shadow);';
+      if (e.id === '__ALTAS_ONLINE') { armarAltasOnline(pn); container.appendChild(pn); return; }
       pn.appendChild(el('div', 'section-title', e.nombre));
       pn.appendChild(el('div', 'empty-note', 'Esta sección todavía no tiene información cargada.'));
       container.appendChild(pn);
