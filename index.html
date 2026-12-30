@@ -721,6 +721,17 @@
   .msg-copy { margin-top: 10px; padding: 8px 16px; border: none; border-radius: 10px; background: #2D3A8C; color: #fff; font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
   .msg-copy:hover { background: #232E70; } .msg-copy.ok { background: #14532D; } .msg-copy:disabled { opacity: .4; cursor: not-allowed; }
   .msg-warn { margin-top: 12px; max-width: 820px; padding: 10px 14px; border-radius: 10px; background: #FFF4DC; border: 1px solid #F0CF86; color: #7A4B00; font-size: 13.5px; }
+  /* Mensajes: datos del colegio a la izquierda, selector de mensajes a la derecha */
+  .msg-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 18px; align-items: start; }
+  @media (max-width: 860px) { .msg-cols { grid-template-columns: 1fr; } }
+  .msg-der { position: sticky; top: 12px; }
+  .msg-sel { width: 100%; box-sizing: border-box; padding: 11px 12px; border: 1px solid #DADFE8; border-radius: 10px; background: #fff; font-family: inherit; font-size: 14px; color: var(--ink); margin: 6px 0 12px; }
+  .msg-sel:focus { outline: 2px solid #C7D0F5; border-color: var(--pine, #2D3A8C); }
+  .msg-box { position: relative; }
+  .msg-box .msg-text { padding-right: 52px; }
+  .msg-ico { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #DADFE8; border-radius: 9px; background: #fff; color: #2D3A8C; cursor: pointer; }
+  .msg-ico:hover { background: #EEF1FD; } .msg-ico.ok { color: #14532D; border-color: #9FCBAE; background: #EEF6F0; } .msg-ico:disabled { opacity: .4; cursor: not-allowed; }
+  .msg-ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 </style>
 </head>
 <body class="acc-locked">
@@ -737,7 +748,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V93</span>
+  <span class="version-badge">V94</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2446,66 +2457,68 @@
     const idx = gsConstruir();
     let lista = [];
 
-    const bloqueMensajes = (tipo, titulo, vals, aviso) => {
-      const ms = notifs.filter(m => m.tipo === tipo);
-      let h = `<div class="msg-bloque"><div class="grp-card-t">${esc(titulo)}</div>`;
-      if (aviso) h += aviso;
-      if (!ms.length) return h + '<div class="empty-note">No hay mensajes cargados para este tipo en la pestaña NOTIFICACIONES.</div></div>';
-      ms.forEach((m, i) => {
-        const r = aplicarPlaceholders(m.texto, vals);
-        const vacio = !m.texto.trim();
-        const cuerpo = esc(r.plano).replace(/\/(COLEGIO|DESTINO|CONTRATO|CL|PASAJERO)\//gi, (x) => `<mark class="ph-miss">${x}</mark>`);
-        h += `<div class="msg-card">
-          <div class="msg-card-h"><b>${esc(m.id)}</b>${r.faltan.length ? `<span class="msg-faltan">Campos sin completar: ${esc(r.faltan.join(' '))}</span>` : ''}</div>
-          <div class="msg-text">${vacio ? '<span style="color:#8A90A2;">(Todavía no tiene texto cargado)</span>' : cuerpo}</div>
-          ${m.obs ? `<div class="msg-obs"><b>Observaciones:</b> ${esc(m.obs)}</div>` : ''}
-          <button type="button" class="msg-copy" data-t="${tipo}" data-i="${i}" ${vacio ? 'disabled' : ''}>Copiar texto</button>
-        </div>`;
-      });
-      return h + '</div>';
+    // Panel derecho: selector "Pasajero / nombre" o "Colegio / nombre" y, recién al elegir, la caja con el texto
+    const panelDerecho = (tipos, vals) => {
+      const ops = [];
+      tipos.forEach(([tipo, rotulo]) => notifs.filter(m => m.tipo === tipo).forEach(m => ops.push({ rotulo, m })));
+      let h = '<div class="msg-der"><div class="grp-card-t">Mensajes</div>';
+      if (!ops.length) return h + '<div class="empty-note">No hay mensajes cargados en la pestaña NOTIFICACIONES.</div></div>';
+      h += '<select class="msg-sel" aria-label="Tipo de mensaje"><option value="">Elegí un tipo de mensaje…</option>' +
+        ops.map((o, i) => `<option value="${i}">${esc(o.rotulo)} / ${esc(o.m.id)}</option>`).join('') + '</select><div class="msg-out"></div></div>';
+      return { html: h, ops };
     };
-    const conectarCopiar = (cont, vals) => {
-      cont.querySelectorAll('.msg-copy').forEach(b => b.addEventListener('click', async () => {
-        const m = notifs.filter(x => x.tipo === b.getAttribute('data-t'))[+b.getAttribute('data-i')];
-        const ok = await copiarTexto(aplicarPlaceholders(m.texto, vals).plano);
-        const orig = 'Copiar texto'; b.textContent = ok ? '✓ Copiado' : 'No se pudo copiar'; b.classList.toggle('ok', ok);
-        setTimeout(() => { b.textContent = orig; b.classList.remove('ok'); }, 1800);
-      }));
+    const armarVista = (izq, tipos, vals) => {
+      const pd = panelDerecho(tipos, vals);
+      det.innerHTML = `<div class="msg-cols"><div class="msg-izq">${izq}</div>${typeof pd === 'string' ? pd : pd.html}</div>`;
+      if (typeof pd === 'string') return;
+      const sel = det.querySelector('.msg-sel'), out = det.querySelector('.msg-out');
+      sel.addEventListener('change', () => {
+        if (sel.value === '') { out.innerHTML = ''; return; }
+        const o = pd.ops[+sel.value], m = o.m, r = aplicarPlaceholders(m.texto, vals), vacio = !m.texto.trim();
+        const cuerpo = esc(r.plano).replace(/\/(COLEGIO|DESTINO|CONTRATO|CL|PASAJERO)\//gi, (x) => `<mark class="ph-miss">${x}</mark>`);
+        out.innerHTML = `<div class="msg-card">
+          <div class="msg-card-h"><b>${esc(o.rotulo)} / ${esc(m.id)}</b>${r.faltan.length ? `<span class="msg-faltan">Campos sin completar: ${esc(r.faltan.join(' '))}</span>` : ''}</div>
+          <div class="msg-box"><button type="button" class="msg-ico" title="Copiar texto" aria-label="Copiar texto" ${vacio ? 'disabled' : ''}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button>
+            <div class="msg-text">${vacio ? '<span style="color:#8A90A2;">(Todavía no tiene texto cargado)</span>' : cuerpo}</div></div>
+          ${m.obs ? `<div class="msg-obs"><b>Observaciones:</b> ${esc(m.obs)}</div>` : ''}</div>`;
+        const ic = out.querySelector('.msg-ico');
+        ic.addEventListener('click', async () => {
+          const ok = await copiarTexto(r.plano);
+          ic.classList.toggle('ok', ok); ic.title = ok ? '¡Copiado!' : 'No se pudo copiar';
+          ic.innerHTML = ok ? '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ic.innerHTML;
+          setTimeout(() => { ic.classList.remove('ok'); ic.title = 'Copiar texto'; ic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>'; }, 1600);
+        });
+      });
     };
     const valsGrupo = (r0) => ({ colegio: titulo1(r0.colegio, true), destino: r0.destino, contrato: r0.codGru });
 
     const verGrupo = (e) => {
       const r0 = e.r, vals = valsGrupo(r0);
-      det.innerHTML = `<div class="grp-title" style="margin-top:18px;"><div class="grp-title-row"><h2>${esc(r0.colegio || '—')}</h2></div>
-        <div class="grp-sub">Grupo ${esc(r0.codGru)}${r0.nombreGru ? ' — ' + esc(r0.nombreGru) : ''}</div></div>
-        ${infoGrupoHtml(r0, e.data, e.tab, esc)}
-        ${bloqueMensajes('GRUPO', 'Mensajes para el grupo del colegio', vals)}`;
-      conectarCopiar(det, vals);
+      det.innerHTML = '';
+      const cab = `<div class="grp-title"><div class="grp-title-row"><h2>${esc(r0.colegio || '—')}</h2></div>
+        <div class="grp-sub">Grupo ${esc(r0.codGru)}${r0.nombreGru ? ' — ' + esc(r0.nombreGru) : ''}</div></div>${infoGrupoHtml(r0, e.data, e.tab, esc)}`;
+      armarVista(cab, [['GRUPO', 'Colegio']], vals);
     };
     const verCliente = (e) => {
       const r = e.r, vals = { ...valsGrupo(r), cl: r.cod, pasajero: titulo1(r.nombre, false) };
       const dni = state.dniPorCliente.get(String(r.cod).trim()) || '';
-      det.innerHTML = `<div class="grp-title" style="margin-top:18px;"><div class="grp-title-row"><h2>${esc(r.nombre)}</h2></div>
+      const cab = `<div class="grp-title"><div class="grp-title-row"><h2>${esc(r.nombre)}</h2></div>
         <div class="grp-sub">Cliente ${esc(r.cod)}${dni ? ' · DNI ' + esc(dni) : ''} · Grupo ${esc(r.codGru)}</div></div>
         <div class="det-chips"><span class="det-chip"><b>Estado:</b> ${esc(r.estado || '—')}</span><span class="det-chip"><b>Colegio:</b> ${esc(r.colegio || '—')}</span></div>
-        ${infoGrupoHtml(r, e.data, e.tab, esc)}
-        ${bloqueMensajes('PASAJERO', 'Mensajes para el pasajero', vals)}
-        ${bloqueMensajes('GRUPO', 'Mensajes para el grupo del colegio', vals)}`;
-      conectarCopiar(det, vals);
+        ${infoGrupoHtml(r, e.data, e.tab, esc)}`;
+      armarVista(cab, [['PASAJERO', 'Pasajero'], ['GRUPO', 'Colegio']], vals);
     };
     const verAlta = (f) => {
       const nGru = gsNorm(f.a.grupoEmp);
       const e = idx.find(x => gsNorm(x.r.nombreGru) === nGru);
       const vals = { colegio: titulo1(f.cole, true), destino: f.dest, contrato: e ? e.r.codGru : '', cl: f.a.cod, pasajero: titulo1(f.a.nombre, false) };
-      const aviso = '<div class="msg-warn">⚠ Este cliente se encuentra en ALTAS ON LINE (grupo 999999, esperando el pago de la seña). Verificá que el mensaje a enviar sea el correcto.</div>';
-      det.innerHTML = `<div class="grp-title" style="margin-top:18px;"><div class="grp-title-row"><h2>${esc(f.a.nombre)}</h2></div>
+      const cab = `<div class="grp-title"><div class="grp-title-row"><h2>${esc(f.a.nombre)}</h2></div>
         <div class="grp-sub">Cliente ${esc(f.a.cod)} · Alta on line · Grupo de referencia: ${esc(f.a.grupoEmp)}</div></div>
-        ${aviso}
+        <div class="msg-warn">⚠ Este cliente se encuentra en ALTAS ON LINE (grupo 999999, esperando el pago de la seña). Verificá que el mensaje a enviar sea el correcto.</div>
         <div class="det-chips"><span class="det-chip"><b>Provincia:</b> ${esc(f.prov)}</span><span class="det-chip"><b>Colegio:</b> ${esc(f.cole)}</span><span class="det-chip"><b>Destino:</b> ${esc(f.dest)}</span></div>
-        ${e ? infoGrupoHtml(e.r, e.data, e.tab, esc) : ''}
-        ${bloqueMensajes('PASAJERO', 'Mensajes para el pasajero', vals)}
-        ${bloqueMensajes('GRUPO', 'Mensajes para el grupo del colegio', vals)}`;
-      conectarCopiar(det, vals);
+        ${e ? infoGrupoHtml(e.r, e.data, e.tab, esc) : ''}`;
+      armarVista(cab, [['PASAJERO', 'Pasajero'], ['GRUPO', 'Colegio']], vals);
     };
 
     const buscar = () => {
