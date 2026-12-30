@@ -768,10 +768,16 @@
   .carga-dl { margin-top: 14px; padding: 12px 22px; border: none; border-radius: 10px; background: #14532D; color: #fff; font-family: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
   .carga-dl:hover { background: #0F4023; }
   .carga-paso .carga-zonas { display: flex; flex-direction: row; gap: 14px; flex-wrap: wrap; }
-  .carga-paso .carga-zona { display: block; flex: 0 1 280px; min-width: 240px; }
+  .carga-paso .carga-zona { display: block; flex: 1 1 230px; min-width: 210px; }
+  .carga-grupo { min-width: 520px; }
   .carga-zt { font-weight: 700; color: var(--ink); font-size: 14px; }
   .carga-zs { font-size: 12px; color: #8A90A2; margin-bottom: 6px; }
   .carga-drop.ok { border-style: solid; border-color: #9FCBAE; background: #EEF6F0; color: #14532D; }
+  .carga-grupos { display: flex; flex-direction: column; gap: 14px; }
+  .carga-grupo { border: 1px solid #E3E7F0; border-radius: 12px; padding: 12px 14px; background: #fff; }
+  .carga-gt { font-weight: 700; color: var(--ink); font-size: 14px; margin-bottom: 8px; }
+  .carga-gt small { font-weight: 400; color: #8A90A2; margin-left: 8px; font-size: 12px; }
+  .cd-nom { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
 </style>
 </head>
 <body class="acc-locked">
@@ -788,7 +794,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V107</span>
+  <span class="version-badge">V109</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2591,7 +2597,7 @@
       // No viaja: solo valen AA-P-...NO VIAJA... con destino CBW / VCP / CUN / BRC
       if (/NO\s*VIAJA/i.test(nombre)) {
         const nu = nombre.toUpperCase(), mb = nu.match(/^\s*(\d{2})\s*-\s*([TKJS])\b/), db = nu.match(/(?:^|[^A-Z])(CBW|VCP|BCP|CUN|BRC)(?![A-Z])/);
-        if (mb && db && codC) { const k = codC; if (!bajas.has(k)) bajas.set(k, { codGru: val(fila, iGru), nombreGrupo: nombre, cod: val(fila, iCli), nombre: val(fila, iRaz) }); } else bajasOmitidas++;
+        if (mb && db && codC && (!letraProv || mb[2] === letraProv)) { const k = codC; if (!bajas.has(k)) bajas.set(k, { codGru: val(fila, iGru), nombreGrupo: nombre, cod: val(fila, iCli), nombre: val(fila, iRaz) }); } else bajasOmitidas++;
         continue;
       }
       if (codC && /^\s*\d{2}\s*-\s*[TKJS]\s*-\s*EGR\s*-\s*[A-Z]{2,5}/i.test(nombre)) { if (!refs.has(codC)) refs.set(codC, new Set()); refs.get(codC).add(nombre); }
@@ -2600,9 +2606,9 @@
       let motivo = '';
       if (!nombre) motivo = 'Sin nombre de grupo empresario';
       else if (!anio) motivo = 'No se pudo leer el año del nombre del grupo';
+      else if (letraProv && my[2].toUpperCase() !== letraProv) motivo = `Pertenece a otra provincia (${my[2].toUpperCase()})`;
       else if (!d.code) motivo = 'No se pudo leer el destino del nombre del grupo';
       else if (!validos.has(d.code)) motivo = `Destino ${d.code} no corresponde a ${moneda === 'USD' ? 'dólares' : 'pesos'}`;
-      if (my && letraProv && my[2].toUpperCase() !== letraProv) otraProv++;
       if (!motivo && anio < 2026) { previas++; continue; }
       if (motivo) { otros.filas.push({ fila, motivo }); otros.motivos.set(motivo, (otros.motivos.get(motivo) || 0) + 1); continue; }
       if (!hojas.has(anio)) hojas.set(anio, []);
@@ -2683,14 +2689,18 @@
       return w;
     };
     const otros = [];
+    const anios = [...new Set([].concat(...lista.map(x => [...x.res.hojas.keys()]), ...(saldos || []).map(x => [...x.res.hojas.keys()])))].sort((x, y) => x - y);
+    if (!anios.length) anios.push(2026, 2027, 2028);
+    const slVacio = { cabeza: [{ v: 'COD_CLIENT' }, { v: 'RAZON_SOCI' }, { v: 'SALDO' }], anchos: null };
     ['PESOS', 'USD'].forEach(mon => {
-      const it = lista.find(x => x.moneda === mon); if (!it) return;
+      const it = lista.find(x => x.moneda === mon);
       const sl = (saldos || []).find(x => x.moneda === mon);
-      [...it.res.hojas.keys()].sort((x, y) => x - y).forEach(a => {
-        XLSX.utils.book_append_sheet(wb, construir(it.res.hojas.get(a), false), `${a} ${sufijoMoneda(provincia, mon)}`);
-        if (sl && sl.res.hojas.has(a)) XLSX.utils.book_append_sheet(wb, construirSL(sl.res, sl.res.hojas.get(a)), `SL ${a} ${sufijoMoneda(provincia, mon)}`);
+      const slOtra = (saldos || [])[0];
+      anios.forEach(a => {
+        XLSX.utils.book_append_sheet(wb, construir(it ? (it.res.hojas.get(a) || []) : [], false), `${a} ${sufijoMoneda(provincia, mon)}`);
+        XLSX.utils.book_append_sheet(wb, construirSL(sl ? sl.res : (slOtra ? { cabeza: slOtra.res.cabeza, anchos: slOtra.res.anchos } : slVacio), sl ? (sl.res.hojas.get(a) || []) : []), `SL ${a} ${sufijoMoneda(provincia, mon)}`);
       });
-      it.res.otros.filas.forEach(f => otros.push({ fila: f.fila, motivo: `Archivo de ${mon === 'USD' ? 'dólares' : 'pesos'}: ${f.motivo}` }));
+      if (it) it.res.otros.filas.forEach(f => otros.push({ fila: f.fila, motivo: `Archivo de ${mon === 'USD' ? 'dólares' : 'pesos'}: ${f.motivo}` }));
     });
     const hojaSimple = (enc, filas) => { const w = {}; enc.forEach((t, c) => { w[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: t }; }); filas.forEach((f, i) => f.forEach((v, c) => { if (v !== '' && v != null) w[XLSX.utils.encode_cell({ r: i + 1, c })] = typeof v === 'number' ? { t: 'n', v } : { t: 's', v: String(v) }; })); w['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: enc.length - 1 } }); w['!cols'] = enc.map(() => ({ wch: 24 })); return w; };
     XLSX.utils.book_append_sheet(wb, hojaSimple(['COD GRUPO', 'ALTAS ON LINE', 'COD CLIENTE', 'CLIENTE', 'GRUPO EMPRESARIO'], []), 'ALTAS ON LINE'); // solo encabezados: se completa a mano
@@ -2707,15 +2717,15 @@
     ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
       <button class="grp-back" type="button">← Volver</button>
       <div class="grp-title"><div class="grp-title-row"><h2>Cargar datos de Tango</h2></div>
-        <div class="grp-sub">Subí los archivos de Tango (estados de cuenta y saldos, en pesos y dólares) y te devuelvo un solo Excel con todas las pestañas por año, listo para pegar en cada pestaña. Todo se procesa en tu navegador y los archivos no se envían a ningún servidor.</div></div>
+        <div class="grp-sub">Elegí los dos archivos de cada moneda a la vez (estado de cuenta y saldos), y te devuelvo un solo Excel con las pestañas de pesos y dólares por año. Lo que no cargues sale con las pestañas vacías, y lo que pertenezca a otra provincia va a la pestaña Otros. Todo se procesa en tu navegador y los archivos no se envían a ningún servidor.</div></div>
       <div class="carga-pasos">
         <div class="carga-paso"><span class="carga-n">1</span><label>Provincia
           <select id="cd-prov"><option value="">Elegí…</option>${Object.keys(CARGA_NOMBRE).map(k => `<option value="${k}">${CARGA_NOMBRE[k]}</option>`).join('')}</select></label></div>
-        <div class="carga-paso carga-paso-f"><span class="carga-n">2</span><div class="carga-zonas">
-          ${zona('PESOS', 'Estado de cuenta pesos', 'Carlos Paz y Bariloche')}
-          ${zona('USD', 'Estado de cuenta dólares', 'Camboriú y Cancún')}
-          ${zona('SPESOS', 'Saldos pesos', 'Saldos de los clientes en pesos')}
-          ${zona('SUSD', 'Saldos dólares', 'Saldos de los clientes en dólares')}
+        <div class="carga-paso carga-paso-f"><span class="carga-n">2</span><div class="carga-grupos">
+          <div class="carga-grupo"><div class="carga-gt">Cuentas en pesos <small>Carlos Paz y Bariloche</small></div>
+            <label class="carga-drop" data-mon="PESOS"><input type="file" accept=".xlsx,.xls,.csv" multiple hidden><span class="cd-txt"><b>Elegí los dos archivos juntos</b><br><small class="cd-nom" data-s="PESOS"></small> y <small class="cd-nom" data-s="SALDOS PESOS"></small></span></label></div>
+          <div class="carga-grupo"><div class="carga-gt">Cuentas en dólares <small>Camboriú y Cancún</small></div>
+            <label class="carga-drop" data-mon="USD"><input type="file" accept=".xlsx,.xls,.csv" multiple hidden><span class="cd-txt"><b>Elegí los dos archivos juntos</b><br><small class="cd-nom" data-s="DOLARES"></small> y <small class="cd-nom" data-s="SALDOS DOLARES"></small></span></label></div>
         </div></div>
       </div>
       <div id="cd-out"></div>
@@ -2759,31 +2769,60 @@
         if (saldoSinCuenta.length) h += `<div class="msg-warn">⚠ Cargaste saldos en ${saldoSinCuenta.map(m => m === 'USD' ? 'dólares' : 'pesos').join(' y ')} sin el estado de cuenta de esa moneda: no se pueden separar por año.</div>`;
         if (motivos.size) h += '<div class="carga-motivos"><b>Motivos de “Otros”:</b> ' + [...motivos].map(([m, n]) => `${esc(m)} (${n})`).join(' · ') + '</div>';
         if (previas) h += `<div class="carga-motivos">${previas} fila(s) de años anteriores a 2026 se omitieron y no van en el Excel.</div>`;
-        if (otraProv) h += `<div class="msg-warn">⚠ ${otraProv} fila(s) tienen en el nombre del grupo una letra de provincia distinta a ${esc(CARGA_NOMBRE[prov])}. Quedaron igual en sus pestañas: verificá que elegiste la provincia correcta.</div>`;
+        ['PESOS', 'USD'].filter(m => !libros[m]).forEach(m => { h += `<div class="carga-motivos">Sin estado de cuenta en ${m === 'USD' ? 'dólares' : 'pesos'}: esas pestañas salen vacías (solo encabezados).</div>`; });
         if (!mismaCabeza) h += '<div class="msg-warn">⚠ Los dos archivos no tienen las mismas columnas. Se usan los encabezados del primero: revisá el resultado antes de usarlo.</div>';
         h += '<button type="button" class="carga-dl" id="cd-dl">⬇ Descargar Excel ordenado</button>';
         out.innerHTML = h;
         out.querySelector('#cd-dl').addEventListener('click', () => XLSX.writeFile(armarLibroTango(lista, prov, saldos), `${CARGA_NOMBRE[prov]} - cuentas a analizar.xlsx`));
       } catch (e) { out.innerHTML = `<div class="msg-warn">⚠ ${esc(e.message || e)}</div>`; }
     };
-    const cargar = async (mon, archivo, drop) => {
+    // Detecta por el contenido qué es cada archivo: estado de cuenta (NOMBRE_GRU) o saldos (COD_CLIENT)
+    const tipoArchivo = (wb) => {
+      let saldos = false;
+      for (const nm of wb.SheetNames) {
+        const w = wb.Sheets[nm]; if (!w || !w['!ref']) continue;
+        const r = XLSX.utils.decode_range(w['!ref']);
+        for (let rr = r.s.r; rr <= Math.min(r.e.r, r.s.r + 10); rr++) {
+          for (let c = r.s.c; c <= r.e.c; c++) {
+            const cell = w[XLSX.utils.encode_cell({ r: rr, c })], h = normCol(cell ? cell.v : '');
+            if (h === 'NOMBREGRU') return 'cuenta';
+            if (h === 'CODCLIENT') saldos = true;
+          }
+        }
+      }
+      return saldos ? 'saldos' : null;
+    };
+    const cargar = async (mon, archivos, drop) => {
       if (typeof XLSX === 'undefined') { out.innerHTML = '<div class="msg-warn">No se cargó la librería de Excel. Revisá tu conexión y recargá la página.</div>'; return; }
-      out.innerHTML = '<div class="empty-note">Leyendo el archivo…</div>';
+      out.innerHTML = '<div class="empty-note">Leyendo los archivos…</div>';
+      const avisos = [];
       try {
-        const buf = await archivo.arrayBuffer();
-        await new Promise(r => setTimeout(r, 30));
-        libros[mon] = { nombre: archivo.name, wb: XLSX.read(buf, { type: 'array', cellNF: true, cellDates: false }) };
-        drop.classList.add('ok'); drop.querySelector('.cd-txt').innerHTML = '✓ <b>' + esc(archivo.name) + '</b><br><small>Hacé clic o soltá otro para reemplazarlo</small>';
+        for (const archivo of archivos) {
+          const buf = await archivo.arrayBuffer();
+          await new Promise(r => setTimeout(r, 30));
+          const wb = XLSX.read(buf, { type: 'array', cellNF: true, cellDates: false });
+          let tipo = tipoArchivo(wb);
+          if (!tipo) tipo = /SALDO/i.test(archivo.name) ? 'saldos' : null;
+          if (!tipo) { avisos.push(`No pude reconocer “${archivo.name}” (no encontré NOMBRE_GRU ni COD_CLIENT).`); continue; }
+          libros[tipo === 'saldos' ? 'S' + mon : mon] = { nombre: archivo.name, wb };
+        }
+        if (archivos.length > 2) avisos.push('Elegiste más de dos archivos: se usó el último de cada tipo.');
+        const ok = [libros[mon] && ('Cuenta: ' + libros[mon].nombre), libros['S' + mon] && ('Saldos: ' + libros['S' + mon].nombre)].filter(Boolean);
+        drop.classList.toggle('ok', ok.length > 0);
+        drop.querySelector('.cd-txt').innerHTML = ok.length ? ok.map(t => '✓ <b>' + esc(t) + '</b>').join('<br>') + '<br><small>Hacé clic o soltá otros archivos para reemplazarlos</small>' : drop.querySelector('.cd-txt').innerHTML;
         render();
+        if (avisos.length) out.insertAdjacentHTML('afterbegin', avisos.map(t => `<div class="msg-warn">⚠ ${esc(t)}</div>`).join(''));
       } catch (e) { out.innerHTML = `<div class="msg-warn">⚠ No se pudo leer el archivo: ${esc(e.message || e)}</div>`; }
     };
-    selProv.addEventListener('change', render);
+    const nombresZona = () => ov.querySelectorAll('.cd-nom').forEach(e => { const pv = selProv.value ? selProv.value : 'PROVINCIA'; e.textContent = 'Archivo: ' + pv + ' ' + e.getAttribute('data-s'); });
+    nombresZona();
+    selProv.addEventListener('change', () => { nombresZona(); render(); });
     ov.querySelectorAll('.carga-drop').forEach(drop => {
       const mon = drop.getAttribute('data-mon'), fin = drop.querySelector('input');
-      fin.addEventListener('change', () => { if (fin.files[0]) cargar(mon, fin.files[0], drop); fin.value = ''; });
+      fin.addEventListener('change', () => { if (fin.files.length) cargar(mon, [...fin.files], drop); fin.value = ''; });
       ['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
       ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
-      drop.addEventListener('drop', (e) => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) cargar(mon, f, drop); });
+      drop.addEventListener('drop', (e) => { const fs = e.dataTransfer && e.dataTransfer.files; if (fs && fs.length) cargar(mon, [...fs], drop); });
     });
   }
   document.addEventListener('click', (ev) => { if (ev.target.closest && ev.target.closest('#btn-cargar')) abrirCargarDatos(); });
