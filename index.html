@@ -696,6 +696,13 @@
   .altas-panel .empty-note { background: #EEF6F0 !important; border-color: #B7D4BF !important; color: #2F5D3F !important; }
   .altas-panel a.cli-link { color: #14532D !important; }
   .altas-panel .grp-sub { color: #2F5D3F !important; }
+  /* Sección NO VIAJA (BAJAS): mismo formato que ALTAS ON LINE, en rojo */
+  .bajas-panel .section-title, .bajas-panel .grp-title h2 { color: #991B1B !important; }
+  .bajas-panel .section-title { border-bottom: 2px solid #991B1B !important; }
+  .bajas-panel table.ledger thead th, .bajas-panel table.grp-tabla thead th { background: #991B1B !important; color: #fff !important; border-bottom: none !important; }
+  .bajas-panel .empty-note { background: #FDF0F0 !important; border-color: #E8BDBD !important; color: #7F1D1D !important; }
+  .bajas-panel a.cli-link { color: #991B1B !important; }
+  .bajas-panel .grp-sub { color: #7F1D1D !important; }
   /* Icono de Mensajes (a la izquierda del buscador, independiente de él) */
   .msg-btn { margin-left: 10px; width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #DADFE8; border-radius: 10px; background: #fff; color: var(--pine, #2D3A8C); cursor: pointer; transition: background .15s, border-color .15s; }
   .msg-btn:hover { background: #F0F3FC; border-color: #B9C4EE; }
@@ -781,7 +788,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V100</span>
+  <span class="version-badge">V102</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1494,6 +1501,7 @@
     gruposNoReconocidos: [], // [{codGru, nombre, code}]
     provinciaActual: '',
     vendedorPorGrupo: new Map(), // código de grupo (sin ceros a la izquierda) -> texto crudo de "VENDIDO POR" (pestaña VENDEDORES)
+    bajasNoViaja: [], // pestaña "BAJAS" de Condiciones
     altasOnline: [], // pestaña "ALTAS ON LINE" de Condiciones
     notificaciones: [], // pestaña "NOTIFICACIONES" de Condiciones
     dniPorCliente: new Map(), // código de cliente -> nro. de documento (pestaña "CL + DNI + GRUPO" de Condiciones)
@@ -1852,6 +1860,19 @@
     const txt = (v) => String(v == null ? '' : v).trim();
     return vals.slice(1).map(r => ({ codGru: txt(r[iGru]), cod: txt(r[iCod]), nombre: txt(r[iCli]), grupoEmp: txt(r[iEmp]) })).filter(x => x.cod);
   }
+  // Pestaña BAJAS de Condiciones: COD GRUPO | NO VIAJA | COD CLIENTE | CLIENTE
+  async function leerBajas() {
+    const titles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
+    const t = titles.find(x => /BAJA/i.test(x));
+    if (!t) throw new Error('no se encontró la pestaña "BAJAS" en Condiciones');
+    const vals = (await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [t]))[t] || [];
+    if (!vals.length) return [];
+    const hdr = vals[0].map(h => String(h || '').trim().toUpperCase());
+    const ix = (re, def) => { const i = hdr.findIndex(h => re.test(h)); return i < 0 ? def : i; };
+    const iGru = ix(/^COD.*GRUPO/, 0), iNom = ix(/NO\s*VIAJA/, 1), iCod = ix(/^COD.*CLIENTE/, 2), iCli = ix(/^CLIENTE/, 3);
+    const txt = (v) => String(v == null ? '' : v).trim();
+    return vals.slice(1).map(r => ({ codGru: txt(r[iGru]), nombreGrupo: txt(r[iNom]), cod: txt(r[iCod]), nombre: txt(r[iCli]) })).filter(x => x.cod);
+  }
   // Pestaña NOTIFICACIONES de Condiciones: ID TIPO | ID COMUNICADO | TEXTO | OBSERVACIONES
   async function leerNotificaciones() {
     const titles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
@@ -1878,7 +1899,7 @@
     // Una sola lectura para las 4 pestañas de Condiciones que se usan acá (DNI, mensajes, altas y vendedores)
     try {
       const ts = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
-      const quiero = ts.filter(t => (/DNI/i.test(t) && /CL/i.test(t)) || /NOTIFICACION|ALTAS|VENDEDOR/i.test(t));
+      const quiero = ts.filter(t => (/DNI/i.test(t) && /CL/i.test(t)) || /NOTIFICACION|ALTAS|BAJA|VENDEDOR/i.test(t));
       await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, quiero);
     } catch (err) { /* cada lectura informa su propio error */ }
     try { state.dniPorCliente = await leerDnis(); msg = `${state.dniPorCliente.size} DNI cargados`; }
@@ -1887,6 +1908,8 @@
     catch (err) { state.notificaciones = []; msg += ` · ⚠ sin mensajes (${err.message})`; }
     try { state.altasOnline = await leerAltasOnline(); msg += ` · ${state.altasOnline.length} altas on line`; }
     catch (err) { state.altasOnline = []; msg += ` · ⚠ sin altas on line (${err.message})`; }
+    try { state.bajasNoViaja = await leerBajas(); msg += ` · ${state.bajasNoViaja.length} bajas`; }
+    catch (err) { state.bajasNoViaja = []; msg += ` · ⚠ sin bajas (${err.message})`; }
     try { state.vendedorPorGrupo = await leerVendedores(); msg += ` · ${state.vendedorPorGrupo.size} grupos con vendedor`; }
     catch (err) { state.vendedorPorGrupo = new Map(); msg += ` · ⚠ sin vendedores (${err.message})`; }
     return msg;
@@ -2456,6 +2479,78 @@
       abrirDetalleAltas(`ALTAS ON LINE — ${f0.cole}`, `${f0.prov} · ${f0.dest} · ${mismos.length} pasajero(s) esperando pago para activar`, mismos);
     }));
   }
+  // Sección NO VIAJA (BAJAS): solo valen los grupos con formato AA-P-...NO VIAJA... y un destino CBW / VCP / CUN / BRC
+  const BAJAS_DEST = { CBW: 'Camboriú', VCP: 'Villa Carlos Paz', BCP: 'Villa Carlos Paz', CUN: 'Cancún', BRC: 'Bariloche' };
+  function bajasValidas() {
+    const out = [];
+    (state.bajasNoViaja || []).forEach(b => {
+      const n = String(b.nombreGrupo || '').toUpperCase();
+      const m = n.match(/^\s*(\d{2})\s*-\s*([TKJS])\b/);
+      if (!m || !PROV_LETRA[m[2]]) return;
+      if (!/NO\s*VIAJA/.test(n)) return;
+      const d = n.match(/(?:^|[^A-Z])(CBW|VCP|BCP|CUN|BRC)(?![A-Z])/);
+      if (!d) return;
+      out.push({ b, anio: 2000 + (+m[1]), prov: PROV_LETRA[m[2]], dest: BAJAS_DEST[d[1]] });
+    });
+    return out;
+  }
+  function abrirDetalleBajas(titulo, sub, filas) {
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const ov = document.createElement('div');
+    ov.className = 'grp-overlay bajas-panel';
+    ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
+      <button class="grp-back" type="button">← Volver</button>
+      <div class="grp-title"><div class="grp-title-row"><h2>${esc(titulo)}</h2></div><div class="grp-sub">${esc(sub)}</div></div>
+      <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Provincia</th><th>Cód. grupo</th><th>No viaja</th><th>Destino</th><th>Código</th><th>Cliente</th></tr></thead>
+      <tbody>${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.prov)}</td><td>${esc(f.b.codGru)}</td><td>${esc(f.b.nombreGrupo)}</td><td>${esc(f.dest)}</td><td>${esc(f.b.cod)}</td><td>${esc(f.b.nombre)}</td></tr>`).join('')}</tbody></table></div>
+    </div>`;
+    document.body.appendChild(ov);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const cerrar = () => { ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') cerrar(); };
+    document.addEventListener('keydown', onKey);
+    ov.querySelector('.grp-back').addEventListener('click', cerrar);
+  }
+  function armarNoViaja(pn) {
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const filas = bajasValidas();
+    pn.classList.add('bajas-panel');
+    pn.appendChild(el('div', 'section-title', `NO VIAJA (BAJAS) (${filas.length})`));
+    if (!filas.length) { pn.appendChild(el('div', 'empty-note', 'No hay clientes en NO VIAJA por ahora.')); return; }
+    pn.appendChild(el('div', 'empty-note', 'Clientes dados de baja que no viajan. Hacé clic en una provincia o en un grupo “no viaja” para ver su detalle.'));
+    const destinos = [...new Set(filas.map(f => f.dest))];
+    const orden = ['Tucumán', 'Salta', 'Jujuy', 'Catamarca'];
+    const provs = [...new Set(filas.map(f => f.prov))].sort((x, y) => orden.indexOf(x) - orden.indexOf(y));
+    const cnt = (fn) => filas.filter(fn).length;
+    let h = '<thead><tr><th>Provincia</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
+    provs.forEach(pv => {
+      h += `<tr><td><a class="cli-link" data-prov="${esc(pv)}">${esc(pv)}</a></td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${cnt(f => f.prov === pv)}</b></td></tr>`;
+    });
+    h += '<tr style="background:#F4F6FB;"><td><b>Total</b></td>' + destinos.map(d => `<td class="num"><b>${cnt(f => f.dest === d)}</b></td>`).join('') + `<td class="num"><b>${filas.length}</b></td></tr></tbody>`;
+    const resWrap = el('div', 'table-scroll'); resWrap.style.marginBottom = '18px';
+    const rt = document.createElement('table'); rt.className = 'ledger'; rt.innerHTML = h;
+    resWrap.appendChild(rt); pn.appendChild(resWrap);
+    rt.querySelectorAll('a[data-prov]').forEach(a => a.addEventListener('click', () => {
+      const pv = a.getAttribute('data-prov');
+      abrirDetalleBajas(`NO VIAJA — ${pv}`, `${cnt(f => f.prov === pv)} cliente(s) que no viajan`, filas.filter(f => f.prov === pv));
+    }));
+    const wrap = el('div', 'table-scroll');
+    const t = document.createElement('table'); t.className = 'ledger';
+    t.innerHTML = '<thead><tr><th>Cód. grupo</th><th>No viaja</th><th>Código</th><th>Cliente</th></tr></thead>';
+    const tb = document.createElement('tbody');
+    filas.forEach((f, i) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${esc(f.b.codGru)}</td><td><a class="cli-link" data-i="${i}">${esc(f.b.nombreGrupo)}</a></td><td>${esc(f.b.cod)}</td><td>${esc(f.b.nombre)}</td>`;
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb); wrap.appendChild(t); pn.appendChild(wrap);
+    tb.querySelectorAll('a[data-i]').forEach(a => a.addEventListener('click', () => {
+      const f0 = filas[+a.getAttribute('data-i')];
+      const mismos = filas.filter(f => f.b.nombreGrupo === f0.b.nombreGrupo);
+      abrirDetalleBajas(`NO VIAJA — ${f0.b.nombreGrupo}`, `${f0.prov} · ${f0.dest} · ${mismos.length} pasajero(s)`, mismos);
+    }));
+  }
   // =====================  CARGAR DATOS (Tango -> Excel separado por año y moneda, sin IA)  =====================
   const CARGA_DEST = { PESOS: ['VCP', 'BRC'], USD: ['CBW', 'CUN'] };
   const CARGA_LETRA = { TUCUMAN: 'T', CATAMARCA: 'K', JUJUY: 'J', SALTA: 'S' };
@@ -2479,7 +2574,7 @@
     const cabeza = []; for (let c = c0; c <= cN; c++) cabeza.push(ws[XLSX.utils.encode_cell({ r: filaH, c })] || { t: 's', v: '' });
     const validos = new Set(CARGA_DEST[moneda]), letraProv = CARGA_LETRA[provincia];
     const hojas = new Map(), otros = { filas: [], motivos: new Map() };
-    let total = 0, otraProv = 0;
+    let total = 0, otraProv = 0, previas = 0;
     for (let rr = filaH + 1; rr <= rng.e.r; rr++) {
       const fila = []; let vacia = true;
       for (let c = c0; c <= cN; c++) { const cell = ws[XLSX.utils.encode_cell({ r: rr, c })]; fila.push(cell || null); if (cell && cell.v !== '' && cell.v != null) vacia = false; }
@@ -2494,11 +2589,12 @@
       else if (!d.code) motivo = 'No se pudo leer el destino del nombre del grupo';
       else if (!validos.has(d.code)) motivo = `Destino ${d.code} no corresponde a ${moneda === 'USD' ? 'dólares' : 'pesos'}`;
       if (my && letraProv && my[2].toUpperCase() !== letraProv) otraProv++;
+      if (!motivo && anio < 2026) { previas++; continue; }
       if (motivo) { otros.filas.push({ fila, motivo }); otros.motivos.set(motivo, (otros.motivos.get(motivo) || 0) + 1); continue; }
       if (!hojas.has(anio)) hojas.set(anio, []);
       hojas.get(anio).push(fila);
     }
-    return { cabeza, hojas, otros, total, otraProv, iCli: iCli < 0 ? -1 : iCli - c0, iGru: iGru < 0 ? -1 : iGru - c0, anchos: ws['!cols'] || null };
+    return { cabeza, hojas, otros, total, otraProv, previas, iCli: iCli < 0 ? -1 : iCli - c0, iGru: iGru < 0 ? -1 : iGru - c0, anchos: ws['!cols'] || null };
   }
   const sufijoMoneda = (provincia, moneda) => moneda === 'USD' ? (provincia === 'SALTA' ? 'DOLARES' : 'USD') : 'PESOS';
   // Un solo libro con las pestañas de pesos y de dólares (por año) y una pestaña "Otros" con lo que no coincide
@@ -2564,11 +2660,11 @@
         const lista = monedas.map(m => ({ moneda: m, res: separarTango(libros[m].wb, prov, m) }));
         const mismaCabeza = lista.every(x => x.res.cabeza.map(c => normCol(c.v)).join('|') === lista[0].res.cabeza.map(c => normCol(c.v)).join('|'));
         let h = '<div class="grp-card" style="margin-top:6px;"><div class="grp-card-t">Resultado</div><table class="grp-tabla"><thead><tr><th>Pestaña</th><th class="num">Filas</th><th class="num">Clientes</th><th class="num">Grupos</th></tr></thead><tbody>';
-        let totalFilas = 0, sinNada = true; const motivos = new Map(); let otraProv = 0; const otrosAll = [];
+        let totalFilas = 0, previas = 0, sinNada = true; const motivos = new Map(); let otraProv = 0; const otrosAll = [];
         lista.forEach(({ moneda, res }) => {
           const cuenta = (fs) => [fs.length, res.iCli >= 0 ? new Set(fs.map(f => String((f[res.iCli] || {}).v))).size : '—', res.iGru >= 0 ? new Set(fs.map(f => String((f[res.iGru] || {}).v))).size : '—'];
           [...res.hojas.keys()].sort((a, b) => a - b).forEach(a => { sinNada = false; const [f, c, g] = cuenta(res.hojas.get(a)); h += `<tr><td><b>${a} ${sufijoMoneda(prov, moneda)}</b></td><td class="num">${f}</td><td class="num">${c}</td><td class="num">${g}</td></tr>`; });
-          totalFilas += res.total; otraProv += res.otraProv;
+          totalFilas += res.total; otraProv += res.otraProv; previas += res.previas;
           res.otros.motivos.forEach((n, m) => motivos.set(`${moneda === 'USD' ? 'Dólares' : 'Pesos'}: ${m}`, n));
           res.otros.filas.forEach(x => otrosAll.push(x.fila));
         });
@@ -2576,6 +2672,7 @@
         h += `<tr style="background:#F4F6FB;"><td><b>Total filas leídas</b></td><td class="num"><b>${totalFilas}</b></td><td></td><td></td></tr></tbody></table></div>`;
         if (sinNada) h = '<div class="msg-warn">⚠ No quedó ninguna fila para pasar a las pestañas de año. Revisá que cada archivo esté en su lugar (pesos / dólares).</div>' + h;
         if (motivos.size) h += '<div class="carga-motivos"><b>Motivos de “Otros”:</b> ' + [...motivos].map(([m, n]) => `${esc(m)} (${n})`).join(' · ') + '</div>';
+        if (previas) h += `<div class="carga-motivos">${previas} fila(s) de años anteriores a 2026 se omitieron y no van en el Excel.</div>`;
         if (otraProv) h += `<div class="msg-warn">⚠ ${otraProv} fila(s) tienen en el nombre del grupo una letra de provincia distinta a ${esc(CARGA_NOMBRE[prov])}. Quedaron igual en sus pestañas: verificá que elegiste la provincia correcta.</div>`;
         if (!mismaCabeza) h += '<div class="msg-warn">⚠ Los dos archivos no tienen las mismas columnas. Se usan los encabezados del primero: revisá el resultado antes de usarlo.</div>';
         h += '<button type="button" class="carga-dl" id="cd-dl">⬇ Descargar Excel ordenado</button>';
@@ -2967,6 +3064,7 @@
       const pn = el('div', 'results-panel' + (e.id === state.activeTab ? ' active' : ''));
       pn.style.cssText = 'background:var(--paper-raised); border:1px solid var(--paper-line); border-top:none; border-radius:0 0 3px 3px; padding:22px; box-shadow: var(--shadow);';
       if (e.id === '__ALTAS_ONLINE') { armarAltasOnline(pn); container.appendChild(pn); return; }
+      if (e.id === '__NO_VIAJA') { armarNoViaja(pn); container.appendChild(pn); return; }
       pn.appendChild(el('div', 'section-title', e.nombre));
       pn.appendChild(el('div', 'empty-note', 'Esta sección todavía no tiene información cargada.'));
       container.appendChild(pn);
