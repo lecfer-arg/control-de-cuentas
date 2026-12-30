@@ -794,7 +794,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V113</span>
+  <span class="version-badge">V114</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2454,11 +2454,11 @@
     const destinos = ['Camboriú', 'Cancún', 'Villa Carlos Paz', 'Bariloche'];
     filas.forEach(f => { if (!destinos.includes(f.dest)) destinos.push(f.dest); });
     const provs = ['Tucumán', 'Salta', 'Jujuy', 'Catamarca'];
-    const anios = [...new Set([2026, 2027, 2028].concat(filas.map(f => f.anio)))].sort((x, y) => x - y);
+    const anios = [...new Set(filas.map(f => f.anio))].sort((x, y) => x - y);
     const cnt = (fn) => filas.filter(fn).length;
     let h = '<thead><tr><th>Provincia</th><th class="num">Año</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
     provs.forEach(pv => {
-      anios.forEach((an, k) => {
+      anios.filter(an => cnt(f => f.prov === pv && f.anio === an) > 0).forEach((an, k) => {
         const tot = cnt(f => f.prov === pv && f.anio === an);
         h += `<tr${k === 0 ? ' style="border-top:2px solid #B7D4BF;"' : ''}><td>${k === 0 ? `<a class="cli-link" data-prov="${esc(pv)}"><b>${esc(pv)}</b></a>` : ''}</td><td class="num">${an}</td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.anio === an && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${tot || '—'}</b></td></tr>`;
       });
@@ -2535,11 +2535,11 @@
     // Resumen: todas las combinaciones provincia x año x destino (aunque estén en cero)
     const destinos = ['Camboriú', 'Cancún', 'Villa Carlos Paz', 'Bariloche'];
     const provs = ['Tucumán', 'Salta', 'Jujuy', 'Catamarca'];
-    const anios = [...new Set([2026, 2027, 2028].concat(filas.map(f => f.anio)))].sort((x, y) => x - y);
+    const anios = [...new Set(filas.map(f => f.anio))].sort((x, y) => x - y);
     const cnt = (fn) => filas.filter(fn).length;
     let h = '<thead><tr><th>Provincia</th><th class="num">Año</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
     provs.forEach(pv => {
-      anios.forEach((an, k) => {
+      anios.filter(an => cnt(f => f.prov === pv && f.anio === an) > 0).forEach((an, k) => {
         const tot = cnt(f => f.prov === pv && f.anio === an);
         h += `<tr${k === 0 ? ' style="border-top:2px solid #E8BDBD;"' : ''}><td>${k === 0 ? `<a class="cli-link" data-prov="${esc(pv)}"><b>${esc(pv)}</b></a>` : ''}</td><td class="num">${an}</td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.anio === an && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${tot || '—'}</b></td></tr>`;
       });
