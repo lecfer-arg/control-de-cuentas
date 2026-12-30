@@ -788,7 +788,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V102</span>
+  <span class="version-badge">V107</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1774,7 +1774,8 @@
     // Cuentas + saldos: todas las pestañas del archivo de esta provincia
     const spreadsheetId = GS_SHEET_IDS[provincia];
     const allTitles = await gsFetchSheetTitles(spreadsheetId);
-    const cuentasTitles = allTitles.filter(t => !/^SL\s/i.test(t.trim()));
+    const esAltasBajas = (t) => /^\s*(ALTAS|BAJAS?)\b/i.test(t);
+    const cuentasTitles = allTitles.filter(t => !/^SL\s/i.test(t.trim()) && !esAltasBajas(t));
     const saldosTitles = allTitles.filter(t => /^SL\s/i.test(t.trim()));
     const allValues = await gsFetchValuesBatch(spreadsheetId, allTitles);
 
@@ -1806,7 +1807,9 @@
       }
       if (match) saldosPorHoja[match] = saldosRowsFromAOA(allValues[saldTitle] || []);
     });
-    return { provincia, condRaw, cuentasSheets, saldosPorHoja, nCuentas: cuentasTitles.length, nSaldos: Object.keys(saldosPorHoja).length };
+    const tAltas = allTitles.find(t => /^\s*ALTAS/i.test(t)), tBajas = allTitles.find(t => /^\s*BAJAS?\b/i.test(t));
+    const altas = tAltas ? altasFromAOA(allValues[tAltas] || []) : [], bajas = tBajas ? bajasFromAOA(allValues[tBajas] || []) : [];
+    return { provincia, condRaw, cuentasSheets, saldosPorHoja, altas, bajas, tieneAltas: !!tAltas, tieneBajas: !!tBajas, nCuentas: cuentasTitles.length, nSaldos: Object.keys(saldosPorHoja).length };
   }
 
   const PROVINCIAS = ['TUCUMAN', 'SALTA', 'JUJUY', 'CATAMARCA'];
@@ -1847,31 +1850,29 @@
     m.forEach(v => normalizarVendedor(v)); // fija la etiqueta de cada vendedor/dupla según el orden de la planilla
     return m;
   }
-  // Pestaña ALTAS ON LINE de Condiciones: COD GRUPO | ALTAS ON LINE | COD CLIENTE | CLIENTE | GRUPO EMPRESARIO
-  async function leerAltasOnline() {
-    const titles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
-    const t = titles.find(x => /ALTAS/i.test(x));
-    if (!t) throw new Error('no se encontró la pestaña "ALTAS ON LINE" en Condiciones');
-    const vals = (await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [t]))[t] || [];
-    if (!vals.length) return [];
+  // Pestaña ALTAS ON LINE de "{Provincia} - cuentas a analizar": COD GRUPO | ALTAS ON LINE | COD CLIENTE | CLIENTE | GRUPO EMPRESARIO
+  function altasFromAOA(vals) {
+    if (!vals || !vals.length) return [];
     const hdr = vals[0].map(h => String(h || '').trim().toUpperCase());
     const ix = (re, def) => { const i = hdr.findIndex(h => re.test(h)); return i < 0 ? def : i; };
     const iGru = ix(/^COD.*GRUPO/, 0), iCod = ix(/^COD.*CLIENTE/, 2), iCli = ix(/^CLIENTE/, 3), iEmp = ix(/GRUPO\s+EMPRESARIO/, 4);
     const txt = (v) => String(v == null ? '' : v).trim();
     return vals.slice(1).map(r => ({ codGru: txt(r[iGru]), cod: txt(r[iCod]), nombre: txt(r[iCli]), grupoEmp: txt(r[iEmp]) })).filter(x => x.cod);
   }
-  // Pestaña BAJAS de Condiciones: COD GRUPO | NO VIAJA | COD CLIENTE | CLIENTE
-  async function leerBajas() {
-    const titles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
-    const t = titles.find(x => /BAJA/i.test(x));
-    if (!t) throw new Error('no se encontró la pestaña "BAJAS" en Condiciones');
-    const vals = (await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [t]))[t] || [];
-    if (!vals.length) return [];
+  // Pestaña BAJAS de "{Provincia} - cuentas a analizar": COD GRUPO | NO VIAJA | COD CLIENTE | CLIENTE
+  function bajasFromAOA(vals) {
+    if (!vals || !vals.length) return [];
     const hdr = vals[0].map(h => String(h || '').trim().toUpperCase());
     const ix = (re, def) => { const i = hdr.findIndex(h => re.test(h)); return i < 0 ? def : i; };
     const iGru = ix(/^COD.*GRUPO/, 0), iNom = ix(/NO\s*VIAJA/, 1), iCod = ix(/^COD.*CLIENTE/, 2), iCli = ix(/^CLIENTE/, 3);
     const txt = (v) => String(v == null ? '' : v).trim();
     return vals.slice(1).map(r => ({ codGru: txt(r[iGru]), nombreGrupo: txt(r[iNom]), cod: txt(r[iCod]), nombre: txt(r[iCli]) })).filter(x => x.cod);
+  }
+  // Altas y bajas salen de las planillas de cada provincia (una sola provincia, o las 4 en TODAS)
+  function aplicarAltasBajas(snaps) {
+    state.altasOnline = snaps.flatMap(sn => sn.altas || []);
+    state.bajasNoViaja = snaps.flatMap(sn => sn.bajas || []);
+    return snaps.filter(sn => sn.tieneAltas === false || sn.tieneBajas === false).map(sn => `${sn.provincia}: falta la pestaña ${sn.tieneAltas === false ? 'ALTAS ON LINE' : 'BAJAS'}`);
   }
   // Pestaña NOTIFICACIONES de Condiciones: ID TIPO | ID COMUNICADO | TEXTO | OBSERVACIONES
   async function leerNotificaciones() {
@@ -1899,17 +1900,13 @@
     // Una sola lectura para las 4 pestañas de Condiciones que se usan acá (DNI, mensajes, altas y vendedores)
     try {
       const ts = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
-      const quiero = ts.filter(t => (/DNI/i.test(t) && /CL/i.test(t)) || /NOTIFICACION|ALTAS|BAJA|VENDEDOR/i.test(t));
+      const quiero = ts.filter(t => (/DNI/i.test(t) && /CL/i.test(t)) || /NOTIFICACION|VENDEDOR/i.test(t));
       await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, quiero);
     } catch (err) { /* cada lectura informa su propio error */ }
     try { state.dniPorCliente = await leerDnis(); msg = `${state.dniPorCliente.size} DNI cargados`; }
     catch (err) { state.dniPorCliente = new Map(); msg = `⚠ sin DNI (${err.message})`; }
     try { state.notificaciones = await leerNotificaciones(); msg += ` · ${state.notificaciones.length} mensajes`; }
     catch (err) { state.notificaciones = []; msg += ` · ⚠ sin mensajes (${err.message})`; }
-    try { state.altasOnline = await leerAltasOnline(); msg += ` · ${state.altasOnline.length} altas on line`; }
-    catch (err) { state.altasOnline = []; msg += ` · ⚠ sin altas on line (${err.message})`; }
-    try { state.bajasNoViaja = await leerBajas(); msg += ` · ${state.bajasNoViaja.length} bajas`; }
-    catch (err) { state.bajasNoViaja = []; msg += ` · ⚠ sin bajas (${err.message})`; }
     try { state.vendedorPorGrupo = await leerVendedores(); msg += ` · ${state.vendedorPorGrupo.size} grupos con vendedor`; }
     catch (err) { state.vendedorPorGrupo = new Map(); msg += ` · ⚠ sin vendedores (${err.message})`; }
     return msg;
@@ -1977,9 +1974,10 @@
         state.condFileRaw = snaps.flatMap(sn => sn.condRaw.map(c => Object.assign({}, c, { _prov: sn.provincia })));
         state.cuentasSheets = snaps.flatMap(sn => sn.cuentasSheets);
         state.saldosPorHoja = {};
+        const faltan = aplicarAltasBajas(snaps);
         const nC = snaps.reduce((a, sn) => a + sn.nCuentas, 0), nS = snaps.reduce((a, sn) => a + sn.nSaldos, 0);
         cargaPct(80, 'Cargando DNI de los clientes…', 88);
-        const msgDni = await cargarDnisEnEstado();
+        const msgDni = await cargarDnisEnEstado() + ` · ${state.altasOnline.length} altas on line · ${state.bajasNoViaja.length} bajas` + (faltan.length ? ` · ⚠ ${faltan.join(', ')}` : '');
         setCargaEstado(fallas.length
           ? `⚠ TODAS incompleto — no se pudo cargar: ${fallas.join(' | ')}`
           : `✓ TODAS actualizado — ${snaps.length} provincias, ${nC} pestaña(s) de cuentas, ${nS} con saldos para validar, ${msgDni}.`, (fallas.length || msgDni.startsWith('⚠')) ? 'error' : 'ok');
@@ -1995,7 +1993,8 @@
       state.cuentasSheets = snap.cuentasSheets;
       state.saldosPorHoja = snap.saldosPorHoja;
       cargaPct(80, 'Cargando DNI de los clientes…', 88);
-      const msgDni = await cargarDnisEnEstado();
+      const faltan1 = aplicarAltasBajas([snap]);
+      const msgDni = await cargarDnisEnEstado() + ` · ${state.altasOnline.length} altas on line · ${state.bajasNoViaja.length} bajas` + (faltan1.length ? ` · ⚠ ${faltan1.join(', ')}` : '');
       setCargaEstado(`✓ ${provincia} actualizado — ${snap.nCuentas} pestaña(s) de cuentas, ${snap.nSaldos} con saldos para validar, ${state.condFileRaw.length} grupos en condiciones, ${msgDni}.`, msgDni.startsWith('⚠') ? 'error' : 'ok');
       // Análisis automático al cargar/actualizar la provincia (ya no hay botón "Analizar cuentas")
       if (state.cuentasSheets.some(s => s.checked) && state.provinciaActual === provincia) { cargaPct(90, 'Analizando las cuentas…', 97); await new Promise(r => setTimeout(r, 80)); await runAnalysis(); }
@@ -2313,7 +2312,7 @@
     const c = state.cacheTodas; if (!c) return false;
     if (hayProv()) return true;
     state.provinciaActual = 'TODAS'; $('sel-provincia-global').value = 'TODAS';
-    state.snapsTodas = c.snaps; state.condFileProvincia = 'TODAS'; state.condFileRaw = c.condFileRaw;
+    state.snapsTodas = c.snaps; state.condFileProvincia = 'TODAS'; state.condFileRaw = c.condFileRaw; aplicarAltasBajas(c.snaps);
     state.cuentasSheets = c.cuentasSheets; state.saldosPorHoja = {}; state.results = c.results; state.vendedorPorGrupo = c.vendedores;
     state.activeTab = ordenarTabs(Object.keys(c.results))[0] || null;
     $('btn-actualizar').disabled = false;
@@ -2482,7 +2481,7 @@
   // Sección NO VIAJA (BAJAS): solo valen los grupos con formato AA-P-...NO VIAJA... y un destino CBW / VCP / CUN / BRC
   const BAJAS_DEST = { CBW: 'Camboriú', VCP: 'Villa Carlos Paz', BCP: 'Villa Carlos Paz', CUN: 'Cancún', BRC: 'Bariloche' };
   function bajasValidas() {
-    const out = [];
+    const out = [], vistos = new Set();
     (state.bajasNoViaja || []).forEach(b => {
       const n = String(b.nombreGrupo || '').toUpperCase();
       const m = n.match(/^\s*(\d{2})\s*-\s*([TKJS])\b/);
@@ -2490,6 +2489,8 @@
       if (!/NO\s*VIAJA/.test(n)) return;
       const d = n.match(/(?:^|[^A-Z])(CBW|VCP|BCP|CUN|BRC)(?![A-Z])/);
       if (!d) return;
+      if (vistos.has(String(b.cod).trim())) return; // un cliente aparece una sola vez
+      vistos.add(String(b.cod).trim());
       out.push({ b, anio: 2000 + (+m[1]), prov: PROV_LETRA[m[2]], dest: BAJAS_DEST[d[1]] });
     });
     return out;
@@ -2573,14 +2574,27 @@
     const iNom = hdr.indexOf('NOMBREGRU'), iCli = hdr.findIndex(x => x === 'CODCLI' || x === 'CODCLIENT'), iGru = hdr.findIndex(x => x === 'CODGRU');
     const cabeza = []; for (let c = c0; c <= cN; c++) cabeza.push(ws[XLSX.utils.encode_cell({ r: filaH, c })] || { t: 's', v: '' });
     const validos = new Set(CARGA_DEST[moneda]), letraProv = CARGA_LETRA[provincia];
+    const iRaz = hdr.findIndex(x => x === 'RAZONSOC' || x === 'RAZONSOCIAL');
+    const val = (fila, i) => { const c = i < 0 ? null : fila[i]; return c && c.v != null ? c.v : ''; };
     const hojas = new Map(), otros = { filas: [], motivos: new Map() };
-    let total = 0, otraProv = 0, previas = 0;
+    const altas = new Map(), bajas = new Map(), refs = new Map();
+    let total = 0, otraProv = 0, previas = 0, bajasOmitidas = 0;
     for (let rr = filaH + 1; rr <= rng.e.r; rr++) {
       const fila = []; let vacia = true;
       for (let c = c0; c <= cN; c++) { const cell = ws[XLSX.utils.encode_cell({ r: rr, c })]; fila.push(cell || null); if (cell && cell.v !== '' && cell.v != null) vacia = false; }
       if (vacia) continue;
       total++;
-      const nombre = String((fila[iNom - c0 + 0] || fila[iNom] || {}).v || '').trim();
+      const nombre = String(val(fila, iNom)).trim();
+      const codG = String(val(fila, iGru)).trim(), codC = String(val(fila, iCli)).trim();
+      // Altas on line: grupo 999999
+      if (codG === '999999') { if (codC && !altas.has(codC)) altas.set(codC, { cod: val(fila, iCli), nombre: val(fila, iRaz) }); continue; }
+      // No viaja: solo valen AA-P-...NO VIAJA... con destino CBW / VCP / CUN / BRC
+      if (/NO\s*VIAJA/i.test(nombre)) {
+        const nu = nombre.toUpperCase(), mb = nu.match(/^\s*(\d{2})\s*-\s*([TKJS])\b/), db = nu.match(/(?:^|[^A-Z])(CBW|VCP|BCP|CUN|BRC)(?![A-Z])/);
+        if (mb && db && codC) { const k = codC; if (!bajas.has(k)) bajas.set(k, { codGru: val(fila, iGru), nombreGrupo: nombre, cod: val(fila, iCli), nombre: val(fila, iRaz) }); } else bajasOmitidas++;
+        continue;
+      }
+      if (codC && /^\s*\d{2}\s*-\s*[TKJS]\s*-\s*EGR\s*-\s*[A-Z]{2,5}/i.test(nombre)) { if (!refs.has(codC)) refs.set(codC, new Set()); refs.get(codC).add(nombre); }
       const my = nombre.match(/^\s*(\d{2})\s*-\s*([A-Z])\s*-/i), anio = my ? 2000 + (+my[1]) : null;
       const d = nombre ? getDestinoInfo(nombre) : { code: null };
       let motivo = '';
@@ -2594,11 +2608,57 @@
       if (!hojas.has(anio)) hojas.set(anio, []);
       hojas.get(anio).push(fila);
     }
-    return { cabeza, hojas, otros, total, otraProv, previas, iCli: iCli < 0 ? -1 : iCli - c0, iGru: iGru < 0 ? -1 : iGru - c0, anchos: ws['!cols'] || null };
+    return { cabeza, hojas, otros, total, otraProv, previas, altas, bajas, refs, bajasOmitidas, iCli, iGru, anchos: ws['!cols'] || null };
   }
   const sufijoMoneda = (provincia, moneda) => moneda === 'USD' ? (provincia === 'SALTA' ? 'DOLARES' : 'USD') : 'PESOS';
+  // Saldos de Tango (COD_CLIENT, RAZON_SOCI, SALDO): cada pestaña "SL AAAA MONEDA" lleva los clientes que figuran en la pestaña de cuentas de ese año
+  function separarSaldos(wb, accRes) {
+    let ws = null, filaH = -1, hdr = null, rng = null;
+    for (const nm of wb.SheetNames) {
+      const w = wb.Sheets[nm]; if (!w || !w['!ref']) continue;
+      const r = XLSX.utils.decode_range(w['!ref']);
+      for (let rr = r.s.r; rr <= Math.min(r.e.r, r.s.r + 10); rr++) {
+        const h = []; for (let c = r.s.c; c <= r.e.c; c++) { const cell = w[XLSX.utils.encode_cell({ r: rr, c })]; h.push(normCol(cell ? cell.v : '')); }
+        if (h.some(x => x === 'CODCLIENT' || x === 'CODCLI')) { ws = w; filaH = rr; hdr = h; rng = r; break; }
+      }
+      if (ws) break;
+    }
+    if (!ws) throw new Error('No encontré la columna COD_CLIENT en el archivo de saldos. Revisá que sea el listado de saldos de Tango con sus encabezados en la primera fila.');
+    const iCli = hdr.findIndex(x => x === 'CODCLIENT' || x === 'CODCLI'), c0 = rng.s.c;
+    const cabeza = []; for (let c = c0; c <= rng.e.c; c++) cabeza.push(ws[XLSX.utils.encode_cell({ r: filaH, c })] || { t: 's', v: '' });
+    const clientesDe = new Map();
+    accRes.hojas.forEach((filas, anio) => clientesDe.set(anio, new Set(filas.map(f => String((f[accRes.iCli] || {}).v == null ? '' : (f[accRes.iCli] || {}).v).trim()))));
+    const hojas = new Map(); let total = 0, omitidos = 0;
+    for (let rr = filaH + 1; rr <= rng.e.r; rr++) {
+      const fila = []; let vacia = true;
+      for (let c = c0; c <= rng.e.c; c++) { const cell = ws[XLSX.utils.encode_cell({ r: rr, c })]; fila.push(cell || null); if (cell && cell.v !== '' && cell.v != null) vacia = false; }
+      if (vacia) continue;
+      total++;
+      const cod = String((fila[iCli] || {}).v == null ? '' : (fila[iCli] || {}).v).trim();
+      let uso = false;
+      clientesDe.forEach((set, anio) => { if (set.has(cod)) { if (!hojas.has(anio)) hojas.set(anio, []); hojas.get(anio).push(fila); uso = true; } });
+      if (!uso) omitidos++;
+    }
+    return { cabeza, hojas, total, omitidos, iCli, anchos: ws['!cols'] || null };
+  }
+  // Junta las altas on line y las bajas (no viaja) de los archivos cargados, sin repetir clientes
+  function juntarAltasBajas(lista, provincia) {
+    const letra = CARGA_LETRA[provincia];
+    const refs = new Map();
+    lista.forEach(({ res }) => res.refs.forEach((set, cod) => { if (!refs.has(cod)) refs.set(cod, new Set()); set.forEach(n => refs.get(cod).add(n)); }));
+    const elegir = (cod) => {
+      const arr = [...(refs.get(cod) || [])].map(n => ({ n, a: +(n.match(/^\s*(\d{2})/) || [0, 0])[1], l: (n.match(/^\s*\d{2}\s*-\s*([A-Z])/i) || [0, ''])[1].toUpperCase() }));
+      arr.sort((x, y) => ((y.l === letra) - (x.l === letra)) || (y.a - x.a));
+      return arr.length ? arr[0].n : '';
+    };
+    const altas = new Map(), bajas = new Map(); let sinRef = 0, bajasOmitidas = 0;
+    lista.forEach(({ res }) => { res.altas.forEach((v, k) => { if (!altas.has(k)) altas.set(k, v); }); res.bajas.forEach((v, k) => { if (!bajas.has(k)) bajas.set(k, v); }); bajasOmitidas += res.bajasOmitidas; });
+    const filasAltas = [...altas.entries()].map(([k, v]) => { const ref = elegir(k); if (!ref) sinRef++; return { gru: 999999, ref: 'ALTAS ON LINE', cod: v.cod, nombre: v.nombre, emp: ref }; });
+    return { altas: filasAltas, bajas: [...bajas.values()], sinRef, bajasOmitidas };
+  }
   // Un solo libro con las pestañas de pesos y de dólares (por año) y una pestaña "Otros" con lo que no coincide
-  function armarLibroTango(lista, provincia) {
+  function armarLibroTango(lista, provincia, saldos) {
+    const ab = juntarAltasBajas(lista, provincia);
     const wb = XLSX.utils.book_new();
     const cabeza = lista[0].res.cabeza, anchos = lista[0].res.anchos, nC = cabeza.length;
     const construir = (filas, extra) => {
@@ -2614,12 +2674,27 @@
       if (anchos) w['!cols'] = anchos;
       return w;
     };
+    const construirSL = (r, filas) => {
+      const w = {}; const nC = r.cabeza.length;
+      r.cabeza.forEach((cell, c) => { w[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: String(cell.v == null ? '' : cell.v) }; });
+      filas.forEach((fila, i) => fila.forEach((cell, c) => { if (cell && cell.v !== undefined && cell.v !== '') { const o = { t: cell.t, v: cell.v }; if (cell.z) o.z = cell.z; w[XLSX.utils.encode_cell({ r: i + 1, c })] = o; } }));
+      w['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: nC - 1 } });
+      if (r.anchos) w['!cols'] = r.anchos;
+      return w;
+    };
     const otros = [];
     ['PESOS', 'USD'].forEach(mon => {
       const it = lista.find(x => x.moneda === mon); if (!it) return;
-      [...it.res.hojas.keys()].sort((x, y) => x - y).forEach(a => XLSX.utils.book_append_sheet(wb, construir(it.res.hojas.get(a), false), `${a} ${sufijoMoneda(provincia, mon)}`));
+      const sl = (saldos || []).find(x => x.moneda === mon);
+      [...it.res.hojas.keys()].sort((x, y) => x - y).forEach(a => {
+        XLSX.utils.book_append_sheet(wb, construir(it.res.hojas.get(a), false), `${a} ${sufijoMoneda(provincia, mon)}`);
+        if (sl && sl.res.hojas.has(a)) XLSX.utils.book_append_sheet(wb, construirSL(sl.res, sl.res.hojas.get(a)), `SL ${a} ${sufijoMoneda(provincia, mon)}`);
+      });
       it.res.otros.filas.forEach(f => otros.push({ fila: f.fila, motivo: `Archivo de ${mon === 'USD' ? 'dólares' : 'pesos'}: ${f.motivo}` }));
     });
+    const hojaSimple = (enc, filas) => { const w = {}; enc.forEach((t, c) => { w[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: t }; }); filas.forEach((f, i) => f.forEach((v, c) => { if (v !== '' && v != null) w[XLSX.utils.encode_cell({ r: i + 1, c })] = typeof v === 'number' ? { t: 'n', v } : { t: 's', v: String(v) }; })); w['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: enc.length - 1 } }); w['!cols'] = enc.map(() => ({ wch: 24 })); return w; };
+    XLSX.utils.book_append_sheet(wb, hojaSimple(['COD GRUPO', 'ALTAS ON LINE', 'COD CLIENTE', 'CLIENTE', 'GRUPO EMPRESARIO'], []), 'ALTAS ON LINE'); // solo encabezados: se completa a mano
+    XLSX.utils.book_append_sheet(wb, hojaSimple(['COD GRUPO', 'NO VIAJA', 'COD CLIENTE', 'CLIENTE'], ab.bajas.map(b => [b.codGru, b.nombreGrupo, b.cod, b.nombre])), 'BAJAS');
     if (otros.length) XLSX.utils.book_append_sheet(wb, construir(otros, true), 'Otros');
     return wb;
   }
@@ -2632,13 +2707,15 @@
     ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
       <button class="grp-back" type="button">← Volver</button>
       <div class="grp-title"><div class="grp-title-row"><h2>Cargar datos de Tango</h2></div>
-        <div class="grp-sub">Subí los archivos de Tango (pesos y dólares) y te devuelvo un solo Excel con todas las pestañas por año, listo para pegar en cada pestaña. Todo se procesa en tu navegador y los archivos no se envían a ningún servidor.</div></div>
+        <div class="grp-sub">Subí los archivos de Tango (estados de cuenta y saldos, en pesos y dólares) y te devuelvo un solo Excel con todas las pestañas por año, listo para pegar en cada pestaña. Todo se procesa en tu navegador y los archivos no se envían a ningún servidor.</div></div>
       <div class="carga-pasos">
         <div class="carga-paso"><span class="carga-n">1</span><label>Provincia
           <select id="cd-prov"><option value="">Elegí…</option>${Object.keys(CARGA_NOMBRE).map(k => `<option value="${k}">${CARGA_NOMBRE[k]}</option>`).join('')}</select></label></div>
         <div class="carga-paso carga-paso-f"><span class="carga-n">2</span><div class="carga-zonas">
-          ${zona('PESOS', 'Archivo en pesos', 'Carlos Paz y Bariloche')}
-          ${zona('USD', 'Archivo en dólares', 'Camboriú y Cancún')}
+          ${zona('PESOS', 'Estado de cuenta pesos', 'Carlos Paz y Bariloche')}
+          ${zona('USD', 'Estado de cuenta dólares', 'Camboriú y Cancún')}
+          ${zona('SPESOS', 'Saldos pesos', 'Saldos de los clientes en pesos')}
+          ${zona('SUSD', 'Saldos dólares', 'Saldos de los clientes en dólares')}
         </div></div>
       </div>
       <div id="cd-out"></div>
@@ -2654,30 +2731,39 @@
     const libros = {}; // moneda -> { nombre, wb }
     const render = () => {
       const prov = selProv.value, monedas = ['PESOS', 'USD'].filter(m => libros[m]);
-      if (!monedas.length) { out.innerHTML = ''; return; }
+      if (!monedas.length) { out.innerHTML = ['SPESOS', 'SUSD'].some(m => libros[m]) ? '<div class="msg-warn">Los saldos se separan según los clientes del estado de cuenta: subí también el estado de cuenta de la misma moneda.</div>' : ''; return; }
       if (!prov) { out.innerHTML = '<div class="msg-warn">Elegí la provincia (paso 1) para armar el resultado.</div>'; return; }
       try {
         const lista = monedas.map(m => ({ moneda: m, res: separarTango(libros[m].wb, prov, m) }));
+        const saldos = monedas.filter(m => libros['S' + m]).map(m => ({ moneda: m, res: separarSaldos(libros['S' + m].wb, lista.find(x => x.moneda === m).res) }));
+        const saldoSinCuenta = ['PESOS', 'USD'].filter(m => libros['S' + m] && !libros[m]);
         const mismaCabeza = lista.every(x => x.res.cabeza.map(c => normCol(c.v)).join('|') === lista[0].res.cabeza.map(c => normCol(c.v)).join('|'));
         let h = '<div class="grp-card" style="margin-top:6px;"><div class="grp-card-t">Resultado</div><table class="grp-tabla"><thead><tr><th>Pestaña</th><th class="num">Filas</th><th class="num">Clientes</th><th class="num">Grupos</th></tr></thead><tbody>';
         let totalFilas = 0, previas = 0, sinNada = true; const motivos = new Map(); let otraProv = 0; const otrosAll = [];
         lista.forEach(({ moneda, res }) => {
           const cuenta = (fs) => [fs.length, res.iCli >= 0 ? new Set(fs.map(f => String((f[res.iCli] || {}).v))).size : '—', res.iGru >= 0 ? new Set(fs.map(f => String((f[res.iGru] || {}).v))).size : '—'];
           [...res.hojas.keys()].sort((a, b) => a - b).forEach(a => { sinNada = false; const [f, c, g] = cuenta(res.hojas.get(a)); h += `<tr><td><b>${a} ${sufijoMoneda(prov, moneda)}</b></td><td class="num">${f}</td><td class="num">${c}</td><td class="num">${g}</td></tr>`; });
+          const sl = saldos.find(x => x.moneda === moneda);
+          if (sl) [...sl.res.hojas.keys()].sort((a, b) => a - b).forEach(a => { const fs = sl.res.hojas.get(a); h += `<tr><td>SL ${a} ${sufijoMoneda(prov, moneda)}</td><td class="num">${fs.length}</td><td class="num">${new Set(fs.map(f => String((f[sl.res.iCli] || {}).v))).size}</td><td></td></tr>`; });
           totalFilas += res.total; otraProv += res.otraProv; previas += res.previas;
           res.otros.motivos.forEach((n, m) => motivos.set(`${moneda === 'USD' ? 'Dólares' : 'Pesos'}: ${m}`, n));
           res.otros.filas.forEach(x => otrosAll.push(x.fila));
         });
+        const ab = juntarAltasBajas(lista, prov);
+        h += `<tr><td><b>ALTAS ON LINE</b> <span style="color:#8A90A2;">(solo columnas, se completa a mano)</span></td><td class="num">—</td><td></td><td></td></tr><tr><td><b>BAJAS</b> <span style="color:#8A90A2;">(no viaja)</span></td><td class="num">${ab.bajas.length}</td><td class="num">${new Set(ab.bajas.map(b => String(b.cod))).size}</td><td class="num">${new Set(ab.bajas.map(b => String(b.codGru))).size}</td></tr>`;
         if (otrosAll.length) { const r0 = lista[0].res; h += `<tr><td><b>Otros</b> <span style="color:#8A90A2;">(no coinciden con la moneda o no se pudo leer)</span></td><td class="num">${otrosAll.length}</td><td class="num">${r0.iCli >= 0 ? new Set(otrosAll.map(f => String((f[r0.iCli] || {}).v))).size : '—'}</td><td class="num">${r0.iGru >= 0 ? new Set(otrosAll.map(f => String((f[r0.iGru] || {}).v))).size : '—'}</td></tr>`; }
         h += `<tr style="background:#F4F6FB;"><td><b>Total filas leídas</b></td><td class="num"><b>${totalFilas}</b></td><td></td><td></td></tr></tbody></table></div>`;
         if (sinNada) h = '<div class="msg-warn">⚠ No quedó ninguna fila para pasar a las pestañas de año. Revisá que cada archivo esté en su lugar (pesos / dólares).</div>' + h;
+        if (ab.bajasOmitidas) h += `<div class="carga-motivos">${ab.bajasOmitidas} fila(s) “no viaja” sin año, provincia o destino válido se omitieron.</div>`;
+        saldos.forEach(sl => { if (sl.res.omitidos) h += `<div class="carga-motivos">Saldos ${sl.moneda === 'USD' ? 'en dólares' : 'en pesos'}: ${sl.res.omitidos} cliente(s) del archivo no tienen cuenta en las pestañas de 2026 en adelante y se omitieron.</div>`; });
+        if (saldoSinCuenta.length) h += `<div class="msg-warn">⚠ Cargaste saldos en ${saldoSinCuenta.map(m => m === 'USD' ? 'dólares' : 'pesos').join(' y ')} sin el estado de cuenta de esa moneda: no se pueden separar por año.</div>`;
         if (motivos.size) h += '<div class="carga-motivos"><b>Motivos de “Otros”:</b> ' + [...motivos].map(([m, n]) => `${esc(m)} (${n})`).join(' · ') + '</div>';
         if (previas) h += `<div class="carga-motivos">${previas} fila(s) de años anteriores a 2026 se omitieron y no van en el Excel.</div>`;
         if (otraProv) h += `<div class="msg-warn">⚠ ${otraProv} fila(s) tienen en el nombre del grupo una letra de provincia distinta a ${esc(CARGA_NOMBRE[prov])}. Quedaron igual en sus pestañas: verificá que elegiste la provincia correcta.</div>`;
         if (!mismaCabeza) h += '<div class="msg-warn">⚠ Los dos archivos no tienen las mismas columnas. Se usan los encabezados del primero: revisá el resultado antes de usarlo.</div>';
         h += '<button type="button" class="carga-dl" id="cd-dl">⬇ Descargar Excel ordenado</button>';
         out.innerHTML = h;
-        out.querySelector('#cd-dl').addEventListener('click', () => XLSX.writeFile(armarLibroTango(lista, prov), `${CARGA_NOMBRE[prov]} - cuentas a analizar.xlsx`));
+        out.querySelector('#cd-dl').addEventListener('click', () => XLSX.writeFile(armarLibroTango(lista, prov, saldos), `${CARGA_NOMBRE[prov]} - cuentas a analizar.xlsx`));
       } catch (e) { out.innerHTML = `<div class="msg-warn">⚠ ${esc(e.message || e)}</div>`; }
     };
     const cargar = async (mon, archivo, drop) => {
