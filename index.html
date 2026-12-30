@@ -697,7 +697,7 @@
   .altas-panel a.cli-link { color: #14532D !important; }
   .altas-panel .grp-sub { color: #2F5D3F !important; }
   /* Icono de Mensajes (a la izquierda del buscador, independiente de él) */
-  .msg-btn { margin-left: auto; width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #DADFE8; border-radius: 10px; background: #fff; color: var(--pine, #2D3A8C); cursor: pointer; transition: background .15s, border-color .15s; }
+  .msg-btn { margin-left: 10px; width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #DADFE8; border-radius: 10px; background: #fff; color: var(--pine, #2D3A8C); cursor: pointer; transition: background .15s, border-color .15s; }
   .msg-btn:hover { background: #F0F3FC; border-color: #B9C4EE; }
   .msg-btn svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .msg-btn + .gs-wrap { margin-left: 12px; }
@@ -744,6 +744,27 @@
   .msg-pasajeros .grp-scroll { max-height: 420px; overflow: auto; }
   .msg-otro { margin: 2px 0 0; padding: 4px 2px; border: none; background: none; color: #2D3A8C; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline; }
   .msg-item:disabled { color: var(--ink); opacity: 1; }
+  /* Cargar datos */
+  .load-btn { margin-left: auto; height: 40px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid #DADFE8; border-radius: 10px; background: #fff; color: var(--pine, #2D3A8C); font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+  .load-btn:hover { background: #F0F3FC; border-color: #B9C4EE; }
+  .load-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .carga-pasos { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; margin-top: 16px; }
+  .carga-paso { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: #6B7186; }
+  .carga-paso label, .carga-paso > div { display: flex; flex-direction: column; gap: 6px; }
+  .carga-paso select { min-width: 230px; padding: 10px 12px; border: 1px solid #DADFE8; border-radius: 10px; background: #fff; font-family: inherit; font-size: 14px; color: var(--ink); }
+  .carga-n { width: 24px; height: 24px; flex: none; border-radius: 50%; background: #2D3A8C; color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .carga-paso-f { flex: 1 1 320px; }
+  .carga-drop { display: block; padding: 22px 16px; border: 2px dashed #B9C4EE; border-radius: 12px; background: #F7F9FF; text-align: center; color: #4B5578; cursor: pointer; font-size: 14px; }
+  .carga-drop:hover, .carga-drop.over { background: #EAF0FF; border-color: #2D3A8C; }
+  #cd-out { margin-top: 18px; max-width: 900px; }
+  .carga-motivos { margin: 10px 0; font-size: 12.5px; color: #6B7186; }
+  .carga-dl { margin-top: 14px; padding: 12px 22px; border: none; border-radius: 10px; background: #14532D; color: #fff; font-family: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .carga-dl:hover { background: #0F4023; }
+  .carga-paso .carga-zonas { display: flex; flex-direction: row; gap: 14px; flex-wrap: wrap; }
+  .carga-paso .carga-zona { display: block; flex: 0 1 280px; min-width: 240px; }
+  .carga-zt { font-weight: 700; color: var(--ink); font-size: 14px; }
+  .carga-zs { font-size: 12px; color: #8A90A2; margin-bottom: 6px; }
+  .carga-drop.ok { border-style: solid; border-color: #9FCBAE; background: #EEF6F0; color: #14532D; }
 </style>
 </head>
 <body class="acc-locked">
@@ -760,7 +781,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V99</span>
+  <span class="version-badge">V100</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -769,6 +790,9 @@
         <p>Control de clientes por sucursal</p>
       </div>
     </div>
+    <button type="button" class="load-btn" id="btn-cargar" title="Cargar el archivo de Tango y separarlo por año y moneda" aria-label="Cargar datos">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span>Cargar datos</span>
+    </button>
     <button type="button" class="msg-btn" id="btn-mensajes" title="Mensajes a los grupos de WhatsApp de los colegios" aria-label="Mensajes">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h7M8.5 14h4"/></svg>
     </button>
@@ -2432,6 +2456,155 @@
       abrirDetalleAltas(`ALTAS ON LINE — ${f0.cole}`, `${f0.prov} · ${f0.dest} · ${mismos.length} pasajero(s) esperando pago para activar`, mismos);
     }));
   }
+  // =====================  CARGAR DATOS (Tango -> Excel separado por año y moneda, sin IA)  =====================
+  const CARGA_DEST = { PESOS: ['VCP', 'BRC'], USD: ['CBW', 'CUN'] };
+  const CARGA_LETRA = { TUCUMAN: 'T', CATAMARCA: 'K', JUJUY: 'J', SALTA: 'S' };
+  const CARGA_NOMBRE = { TUCUMAN: 'Tucumán', CATAMARCA: 'Catamarca', JUJUY: 'Jujuy', SALTA: 'Salta' };
+  const normCol = (t) => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Separa las filas de un archivo de Tango por año (del nombre del grupo) según la moneda elegida. Reglas fijas, sin IA.
+  function separarTango(wb, provincia, moneda) {
+    let ws = null, filaH = -1, hdr = null, rng = null;
+    for (const nm of wb.SheetNames) {
+      const w = wb.Sheets[nm]; if (!w || !w['!ref']) continue;
+      const r = XLSX.utils.decode_range(w['!ref']);
+      for (let rr = r.s.r; rr <= Math.min(r.e.r, r.s.r + 10); rr++) {
+        const h = []; for (let c = r.s.c; c <= r.e.c; c++) { const cell = w[XLSX.utils.encode_cell({ r: rr, c })]; h.push(normCol(cell ? cell.v : '')); }
+        if (h.some(x => x === 'NOMBREGRU')) { ws = w; filaH = rr; hdr = h; rng = r; break; }
+      }
+      if (ws) break;
+    }
+    if (!ws) throw new Error('No encontré la columna NOMBRE_GRU en el archivo. Revisá que sea el listado de cuentas de Tango con sus encabezados en la primera fila.');
+    const c0 = rng.s.c, cN = rng.e.c;
+    const iNom = hdr.indexOf('NOMBREGRU'), iCli = hdr.findIndex(x => x === 'CODCLI' || x === 'CODCLIENT'), iGru = hdr.findIndex(x => x === 'CODGRU');
+    const cabeza = []; for (let c = c0; c <= cN; c++) cabeza.push(ws[XLSX.utils.encode_cell({ r: filaH, c })] || { t: 's', v: '' });
+    const validos = new Set(CARGA_DEST[moneda]), letraProv = CARGA_LETRA[provincia];
+    const hojas = new Map(), otros = { filas: [], motivos: new Map() };
+    let total = 0, otraProv = 0;
+    for (let rr = filaH + 1; rr <= rng.e.r; rr++) {
+      const fila = []; let vacia = true;
+      for (let c = c0; c <= cN; c++) { const cell = ws[XLSX.utils.encode_cell({ r: rr, c })]; fila.push(cell || null); if (cell && cell.v !== '' && cell.v != null) vacia = false; }
+      if (vacia) continue;
+      total++;
+      const nombre = String((fila[iNom - c0 + 0] || fila[iNom] || {}).v || '').trim();
+      const my = nombre.match(/^\s*(\d{2})\s*-\s*([A-Z])\s*-/i), anio = my ? 2000 + (+my[1]) : null;
+      const d = nombre ? getDestinoInfo(nombre) : { code: null };
+      let motivo = '';
+      if (!nombre) motivo = 'Sin nombre de grupo empresario';
+      else if (!anio) motivo = 'No se pudo leer el año del nombre del grupo';
+      else if (!d.code) motivo = 'No se pudo leer el destino del nombre del grupo';
+      else if (!validos.has(d.code)) motivo = `Destino ${d.code} no corresponde a ${moneda === 'USD' ? 'dólares' : 'pesos'}`;
+      if (my && letraProv && my[2].toUpperCase() !== letraProv) otraProv++;
+      if (motivo) { otros.filas.push({ fila, motivo }); otros.motivos.set(motivo, (otros.motivos.get(motivo) || 0) + 1); continue; }
+      if (!hojas.has(anio)) hojas.set(anio, []);
+      hojas.get(anio).push(fila);
+    }
+    return { cabeza, hojas, otros, total, otraProv, iCli: iCli < 0 ? -1 : iCli - c0, iGru: iGru < 0 ? -1 : iGru - c0, anchos: ws['!cols'] || null };
+  }
+  const sufijoMoneda = (provincia, moneda) => moneda === 'USD' ? (provincia === 'SALTA' ? 'DOLARES' : 'USD') : 'PESOS';
+  // Un solo libro con las pestañas de pesos y de dólares (por año) y una pestaña "Otros" con lo que no coincide
+  function armarLibroTango(lista, provincia) {
+    const wb = XLSX.utils.book_new();
+    const cabeza = lista[0].res.cabeza, anchos = lista[0].res.anchos, nC = cabeza.length;
+    const construir = (filas, extra) => {
+      const w = {};
+      cabeza.forEach((cell, c) => { w[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: String(cell.v == null ? '' : cell.v) }; });
+      if (extra) w[XLSX.utils.encode_cell({ r: 0, c: nC })] = { t: 's', v: 'MOTIVO' };
+      filas.forEach((f, i) => {
+        const fila = extra ? f.fila : f;
+        fila.forEach((cell, c) => { if (cell && cell.v !== undefined && cell.v !== '') { const o = { t: cell.t, v: cell.v }; if (cell.z) o.z = cell.z; w[XLSX.utils.encode_cell({ r: i + 1, c })] = o; } });
+        if (extra) w[XLSX.utils.encode_cell({ r: i + 1, c: nC })] = { t: 's', v: f.motivo };
+      });
+      w['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: nC - 1 + (extra ? 1 : 0) } });
+      if (anchos) w['!cols'] = anchos;
+      return w;
+    };
+    const otros = [];
+    ['PESOS', 'USD'].forEach(mon => {
+      const it = lista.find(x => x.moneda === mon); if (!it) return;
+      [...it.res.hojas.keys()].sort((x, y) => x - y).forEach(a => XLSX.utils.book_append_sheet(wb, construir(it.res.hojas.get(a), false), `${a} ${sufijoMoneda(provincia, mon)}`));
+      it.res.otros.filas.forEach(f => otros.push({ fila: f.fila, motivo: `Archivo de ${mon === 'USD' ? 'dólares' : 'pesos'}: ${f.motivo}` }));
+    });
+    if (otros.length) XLSX.utils.book_append_sheet(wb, construir(otros, true), 'Otros');
+    return wb;
+  }
+  function abrirCargarDatos() {
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const ov = document.createElement('div');
+    ov.className = 'grp-overlay carga-ov';
+    const zona = (mon, tit, sub) => `<div class="carga-zona"><div class="carga-zt">${tit}</div><div class="carga-zs">${sub}</div>
+        <label class="carga-drop" data-mon="${mon}"><input type="file" accept=".xlsx,.xls,.csv" hidden><span class="cd-txt"><b>Soltá el archivo acá</b> o hacé clic para elegirlo</span></label></div>`;
+    ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
+      <button class="grp-back" type="button">← Volver</button>
+      <div class="grp-title"><div class="grp-title-row"><h2>Cargar datos de Tango</h2></div>
+        <div class="grp-sub">Subí los archivos de Tango (pesos y dólares) y te devuelvo un solo Excel con todas las pestañas por año, listo para pegar en cada pestaña. Todo se procesa en tu navegador y los archivos no se envían a ningún servidor.</div></div>
+      <div class="carga-pasos">
+        <div class="carga-paso"><span class="carga-n">1</span><label>Provincia
+          <select id="cd-prov"><option value="">Elegí…</option>${Object.keys(CARGA_NOMBRE).map(k => `<option value="${k}">${CARGA_NOMBRE[k]}</option>`).join('')}</select></label></div>
+        <div class="carga-paso carga-paso-f"><span class="carga-n">2</span><div class="carga-zonas">
+          ${zona('PESOS', 'Archivo en pesos', 'Carlos Paz y Bariloche')}
+          ${zona('USD', 'Archivo en dólares', 'Camboriú y Cancún')}
+        </div></div>
+      </div>
+      <div id="cd-out"></div>
+    </div>`;
+    document.body.appendChild(ov);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const cerrar = () => { ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { const gs = document.querySelectorAll('.grp-overlay'); if (e.key === 'Escape' && !document.querySelector('.det-overlay') && gs[gs.length - 1] === ov) cerrar(); };
+    document.addEventListener('keydown', onKey);
+    ov.querySelector('.grp-back').addEventListener('click', cerrar);
+    const out = ov.querySelector('#cd-out'), selProv = ov.querySelector('#cd-prov');
+    const libros = {}; // moneda -> { nombre, wb }
+    const render = () => {
+      const prov = selProv.value, monedas = ['PESOS', 'USD'].filter(m => libros[m]);
+      if (!monedas.length) { out.innerHTML = ''; return; }
+      if (!prov) { out.innerHTML = '<div class="msg-warn">Elegí la provincia (paso 1) para armar el resultado.</div>'; return; }
+      try {
+        const lista = monedas.map(m => ({ moneda: m, res: separarTango(libros[m].wb, prov, m) }));
+        const mismaCabeza = lista.every(x => x.res.cabeza.map(c => normCol(c.v)).join('|') === lista[0].res.cabeza.map(c => normCol(c.v)).join('|'));
+        let h = '<div class="grp-card" style="margin-top:6px;"><div class="grp-card-t">Resultado</div><table class="grp-tabla"><thead><tr><th>Pestaña</th><th class="num">Filas</th><th class="num">Clientes</th><th class="num">Grupos</th></tr></thead><tbody>';
+        let totalFilas = 0, sinNada = true; const motivos = new Map(); let otraProv = 0; const otrosAll = [];
+        lista.forEach(({ moneda, res }) => {
+          const cuenta = (fs) => [fs.length, res.iCli >= 0 ? new Set(fs.map(f => String((f[res.iCli] || {}).v))).size : '—', res.iGru >= 0 ? new Set(fs.map(f => String((f[res.iGru] || {}).v))).size : '—'];
+          [...res.hojas.keys()].sort((a, b) => a - b).forEach(a => { sinNada = false; const [f, c, g] = cuenta(res.hojas.get(a)); h += `<tr><td><b>${a} ${sufijoMoneda(prov, moneda)}</b></td><td class="num">${f}</td><td class="num">${c}</td><td class="num">${g}</td></tr>`; });
+          totalFilas += res.total; otraProv += res.otraProv;
+          res.otros.motivos.forEach((n, m) => motivos.set(`${moneda === 'USD' ? 'Dólares' : 'Pesos'}: ${m}`, n));
+          res.otros.filas.forEach(x => otrosAll.push(x.fila));
+        });
+        if (otrosAll.length) { const r0 = lista[0].res; h += `<tr><td><b>Otros</b> <span style="color:#8A90A2;">(no coinciden con la moneda o no se pudo leer)</span></td><td class="num">${otrosAll.length}</td><td class="num">${r0.iCli >= 0 ? new Set(otrosAll.map(f => String((f[r0.iCli] || {}).v))).size : '—'}</td><td class="num">${r0.iGru >= 0 ? new Set(otrosAll.map(f => String((f[r0.iGru] || {}).v))).size : '—'}</td></tr>`; }
+        h += `<tr style="background:#F4F6FB;"><td><b>Total filas leídas</b></td><td class="num"><b>${totalFilas}</b></td><td></td><td></td></tr></tbody></table></div>`;
+        if (sinNada) h = '<div class="msg-warn">⚠ No quedó ninguna fila para pasar a las pestañas de año. Revisá que cada archivo esté en su lugar (pesos / dólares).</div>' + h;
+        if (motivos.size) h += '<div class="carga-motivos"><b>Motivos de “Otros”:</b> ' + [...motivos].map(([m, n]) => `${esc(m)} (${n})`).join(' · ') + '</div>';
+        if (otraProv) h += `<div class="msg-warn">⚠ ${otraProv} fila(s) tienen en el nombre del grupo una letra de provincia distinta a ${esc(CARGA_NOMBRE[prov])}. Quedaron igual en sus pestañas: verificá que elegiste la provincia correcta.</div>`;
+        if (!mismaCabeza) h += '<div class="msg-warn">⚠ Los dos archivos no tienen las mismas columnas. Se usan los encabezados del primero: revisá el resultado antes de usarlo.</div>';
+        h += '<button type="button" class="carga-dl" id="cd-dl">⬇ Descargar Excel ordenado</button>';
+        out.innerHTML = h;
+        out.querySelector('#cd-dl').addEventListener('click', () => XLSX.writeFile(armarLibroTango(lista, prov), `${CARGA_NOMBRE[prov]} - cuentas a analizar.xlsx`));
+      } catch (e) { out.innerHTML = `<div class="msg-warn">⚠ ${esc(e.message || e)}</div>`; }
+    };
+    const cargar = async (mon, archivo, drop) => {
+      if (typeof XLSX === 'undefined') { out.innerHTML = '<div class="msg-warn">No se cargó la librería de Excel. Revisá tu conexión y recargá la página.</div>'; return; }
+      out.innerHTML = '<div class="empty-note">Leyendo el archivo…</div>';
+      try {
+        const buf = await archivo.arrayBuffer();
+        await new Promise(r => setTimeout(r, 30));
+        libros[mon] = { nombre: archivo.name, wb: XLSX.read(buf, { type: 'array', cellNF: true, cellDates: false }) };
+        drop.classList.add('ok'); drop.querySelector('.cd-txt').innerHTML = '✓ <b>' + esc(archivo.name) + '</b><br><small>Hacé clic o soltá otro para reemplazarlo</small>';
+        render();
+      } catch (e) { out.innerHTML = `<div class="msg-warn">⚠ No se pudo leer el archivo: ${esc(e.message || e)}</div>`; }
+    };
+    selProv.addEventListener('change', render);
+    ov.querySelectorAll('.carga-drop').forEach(drop => {
+      const mon = drop.getAttribute('data-mon'), fin = drop.querySelector('input');
+      fin.addEventListener('change', () => { if (fin.files[0]) cargar(mon, fin.files[0], drop); fin.value = ''; });
+      ['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+      ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+      drop.addEventListener('drop', (e) => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) cargar(mon, f, drop); });
+    });
+  }
+  document.addEventListener('click', (ev) => { if (ev.target.closest && ev.target.closest('#btn-cargar')) abrirCargarDatos(); });
+
   // =====================  MENSAJES (textos prearmados para WhatsApp)  =====================
   function titulo1(txt, conectores) {
     const bajos = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'en', 'a']);
