@@ -794,7 +794,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V109</span>
+  <span class="version-badge">V112</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2419,9 +2419,9 @@
     (state.altasOnline || []).forEach(a => {
       if (String(a.codGru).trim() !== '999999') return;
       const emp = String(a.grupoEmp || '');
-      const m = emp.toUpperCase().match(/^\s*\d{2}\s*-\s*([A-Z])\s*-\s*EGR\s*-\s*[A-Z]{2,5}/);
-      if (!m || !PROV_LETRA[m[1]]) return;
-      out.push({ a, prov: PROV_LETRA[m[1]], dest: getDestinoInfo(emp).label, cole: getColegioFromNombre(emp) });
+      const m = emp.toUpperCase().match(/^\s*(\d{2})\s*-\s*([A-Z])\s*-\s*EGR\s*-\s*[A-Z]{2,5}/);
+      if (!m || !PROV_LETRA[m[2]]) return;
+      out.push({ a, anio: 2000 + (+m[1]), prov: PROV_LETRA[m[2]], dest: getDestinoInfo(emp).label, cole: getColegioFromNombre(emp) });
     });
     return out;
   }
@@ -2432,8 +2432,8 @@
     ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
       <button class="grp-back" type="button">← Volver</button>
       <div class="grp-title"><div class="grp-title-row"><h2>${esc(titulo)}</h2></div><div class="grp-sub">${esc(sub)}</div></div>
-      <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Provincia</th><th>Colegio</th><th>Destino</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>
-      <tbody>${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.prov)}</td><td>${esc(f.cole)}</td><td>${esc(f.dest)}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td></tr>`).join('')}</tbody></table></div>
+      <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Provincia</th><th>Colegio</th><th>Destino</th><th class="num">Año</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>
+      <tbody>${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.prov)}</td><td>${esc(f.cole)}</td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td></tr>`).join('')}</tbody></table></div>
     </div>`;
     document.body.appendChild(ov);
     const prevOverflow = document.body.style.overflow;
@@ -2450,16 +2450,20 @@
     pn.appendChild(el('div', 'section-title', `ALTAS ON LINE (${filas.length})`));
     if (!filas.length) { pn.appendChild(el('div', 'empty-note', 'No hay clientes en ALTAS ON LINE por ahora.')); return; }
     pn.appendChild(el('div', 'empty-note', 'Clientes nuevos o reactivados con contrato firmado. Quedan en el grupo 999999 hasta que paguen la seña y se pasen a su grupo empresario. Hacé clic en una provincia o en un colegio para ver su detalle.'));
-    // Resumen provincia x destino
-    const destinos = [...new Set(filas.map(f => f.dest))];
-    const orden = ['Tucumán', 'Salta', 'Jujuy', 'Catamarca'];
-    const provs = [...new Set(filas.map(f => f.prov))].sort((x, y) => orden.indexOf(x) - orden.indexOf(y));
+    // Resumen: todas las combinaciones provincia x año x destino (aunque estén en cero)
+    const destinos = ['Camboriú', 'Cancún', 'Villa Carlos Paz', 'Bariloche'];
+    filas.forEach(f => { if (!destinos.includes(f.dest)) destinos.push(f.dest); });
+    const provs = ['Tucumán', 'Salta', 'Jujuy', 'Catamarca'];
+    const anios = [...new Set([2026, 2027, 2028].concat(filas.map(f => f.anio)))].sort((x, y) => x - y);
     const cnt = (fn) => filas.filter(fn).length;
-    let h = '<thead><tr><th>Provincia</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
+    let h = '<thead><tr><th>Provincia</th><th class="num">Año</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
     provs.forEach(pv => {
-      h += `<tr><td><a class="cli-link" data-prov="${esc(pv)}">${esc(pv)}</a></td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${cnt(f => f.prov === pv)}</b></td></tr>`;
+      anios.forEach((an, k) => {
+        const tot = cnt(f => f.prov === pv && f.anio === an);
+        h += `<tr${k === 0 ? ' style="border-top:2px solid #B7D4BF;"' : ''}><td>${k === 0 ? `<a class="cli-link" data-prov="${esc(pv)}"><b>${esc(pv)}</b></a>` : ''}</td><td class="num">${an}</td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.anio === an && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${tot || '—'}</b></td></tr>`;
+      });
     });
-    h += '<tr style="background:#F4F6FB;"><td><b>Total</b></td>' + destinos.map(d => `<td class="num"><b>${cnt(f => f.dest === d)}</b></td>`).join('') + `<td class="num"><b>${filas.length}</b></td></tr></tbody>`;
+    h += '<tr style="background:#F4F6FB; border-top:2px solid #B7D4BF;"><td><b>Total</b></td><td></td>' + destinos.map(d => `<td class="num"><b>${cnt(f => f.dest === d)}</b></td>`).join('') + `<td class="num"><b>${filas.length}</b></td></tr></tbody>`;
     const resWrap = el('div', 'table-scroll'); resWrap.style.marginBottom = '18px';
     const rt = document.createElement('table'); rt.className = 'ledger'; rt.innerHTML = h;
     resWrap.appendChild(rt); pn.appendChild(resWrap);
@@ -2470,11 +2474,11 @@
 
     const wrap = el('div', 'table-scroll');
     const t = document.createElement('table'); t.className = 'ledger';
-    t.innerHTML = '<thead><tr><th>Provincia</th><th>Grupo</th><th>Colegio</th><th>Destino</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>';
+    t.innerHTML = '<thead><tr><th>Provincia</th><th>Grupo</th><th>Colegio</th><th>Destino</th><th class="num">Año</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>';
     const tb = document.createElement('tbody');
     filas.forEach((f, i) => {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${esc(f.prov)}</td><td>999999</td><td><a class="cli-link" data-i="${i}">${esc(f.cole)}</a></td><td>${esc(f.dest)}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td>`;
+      tr.innerHTML = `<td>${esc(f.prov)}</td><td>999999</td><td><a class="cli-link" data-i="${i}">${esc(f.cole)}</a></td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td>`;
       tb.appendChild(tr);
     });
     t.appendChild(tb); wrap.appendChild(t); pn.appendChild(wrap);
@@ -2501,6 +2505,8 @@
     });
     return out;
   }
+  const BAJAS_COLS = '<th>Provincia</th><th>Grupo</th><th>Destino</th><th class="num">Año</th><th>Código</th><th>Nombre</th><th>Estado</th>';
+  const bajasFila = (f, esc, conLink, i) => `<td>${esc(f.prov)}</td><td>${conLink ? `<a class="cli-link" data-i="${i}">${esc(f.b.codGru)}</a>` : esc(f.b.codGru)}</td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.b.cod)}</td><td>${esc(f.b.nombre)}</td><td>DADO DE BAJA</td>`;
   function abrirDetalleBajas(titulo, sub, filas) {
     const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const ov = document.createElement('div');
@@ -2508,8 +2514,8 @@
     ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
       <button class="grp-back" type="button">← Volver</button>
       <div class="grp-title"><div class="grp-title-row"><h2>${esc(titulo)}</h2></div><div class="grp-sub">${esc(sub)}</div></div>
-      <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Provincia</th><th>Cód. grupo</th><th>No viaja</th><th>Destino</th><th>Código</th><th>Cliente</th></tr></thead>
-      <tbody>${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.prov)}</td><td>${esc(f.b.codGru)}</td><td>${esc(f.b.nombreGrupo)}</td><td>${esc(f.dest)}</td><td>${esc(f.b.cod)}</td><td>${esc(f.b.nombre)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="grp-scroll"><table class="grp-tabla"><thead><tr>${BAJAS_COLS}</tr></thead>
+      <tbody>${filas.map((f, i) => `<tr>${bajasFila(f, esc, false, i)}</tr>`).join('')}</tbody></table></div>
     </div>`;
     document.body.appendChild(ov);
     const prevOverflow = document.body.style.overflow;
@@ -2523,39 +2529,39 @@
     const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const filas = bajasValidas();
     pn.classList.add('bajas-panel');
-    pn.appendChild(el('div', 'section-title', `NO VIAJA (BAJAS) (${filas.length})`));
-    if (!filas.length) { pn.appendChild(el('div', 'empty-note', 'No hay clientes en NO VIAJA por ahora.')); return; }
-    pn.appendChild(el('div', 'empty-note', 'Clientes dados de baja que no viajan. Hacé clic en una provincia o en un grupo “no viaja” para ver su detalle.'));
-    const destinos = [...new Set(filas.map(f => f.dest))];
-    const orden = ['Tucumán', 'Salta', 'Jujuy', 'Catamarca'];
-    const provs = [...new Set(filas.map(f => f.prov))].sort((x, y) => orden.indexOf(x) - orden.indexOf(y));
+    pn.appendChild(el('div', 'section-title', `BAJAS (${filas.length})`));
+    if (!filas.length) { pn.appendChild(el('div', 'empty-note', 'No hay clientes en BAJAS por ahora.')); return; }
+    pn.appendChild(el('div', 'empty-note', 'Clientes dados de baja que no viajan. Hacé clic en una provincia o en un grupo para ver su detalle.'));
+    // Resumen: todas las combinaciones provincia x año x destino (aunque estén en cero)
+    const destinos = ['Camboriú', 'Cancún', 'Villa Carlos Paz', 'Bariloche'];
+    const provs = ['Tucumán', 'Salta', 'Jujuy', 'Catamarca'];
+    const anios = [...new Set([2026, 2027, 2028].concat(filas.map(f => f.anio)))].sort((x, y) => x - y);
     const cnt = (fn) => filas.filter(fn).length;
-    let h = '<thead><tr><th>Provincia</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
+    let h = '<thead><tr><th>Provincia</th><th class="num">Año</th>' + destinos.map(d => `<th class="num">${esc(d)}</th>`).join('') + '<th class="num">Total</th></tr></thead><tbody>';
     provs.forEach(pv => {
-      h += `<tr><td><a class="cli-link" data-prov="${esc(pv)}">${esc(pv)}</a></td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${cnt(f => f.prov === pv)}</b></td></tr>`;
+      anios.forEach((an, k) => {
+        const tot = cnt(f => f.prov === pv && f.anio === an);
+        h += `<tr${k === 0 ? ' style="border-top:2px solid #E8BDBD;"' : ''}><td>${k === 0 ? `<a class="cli-link" data-prov="${esc(pv)}"><b>${esc(pv)}</b></a>` : ''}</td><td class="num">${an}</td>` + destinos.map(d => { const n = cnt(f => f.prov === pv && f.anio === an && f.dest === d); return `<td class="num">${n || '—'}</td>`; }).join('') + `<td class="num"><b>${tot || '—'}</b></td></tr>`;
+      });
     });
-    h += '<tr style="background:#F4F6FB;"><td><b>Total</b></td>' + destinos.map(d => `<td class="num"><b>${cnt(f => f.dest === d)}</b></td>`).join('') + `<td class="num"><b>${filas.length}</b></td></tr></tbody>`;
+    h += '<tr style="background:#F4F6FB; border-top:2px solid #E8BDBD;"><td><b>Total</b></td><td></td>' + destinos.map(d => `<td class="num"><b>${cnt(f => f.dest === d)}</b></td>`).join('') + `<td class="num"><b>${filas.length}</b></td></tr></tbody>`;
     const resWrap = el('div', 'table-scroll'); resWrap.style.marginBottom = '18px';
     const rt = document.createElement('table'); rt.className = 'ledger'; rt.innerHTML = h;
     resWrap.appendChild(rt); pn.appendChild(resWrap);
     rt.querySelectorAll('a[data-prov]').forEach(a => a.addEventListener('click', () => {
       const pv = a.getAttribute('data-prov');
-      abrirDetalleBajas(`NO VIAJA — ${pv}`, `${cnt(f => f.prov === pv)} cliente(s) que no viajan`, filas.filter(f => f.prov === pv));
+      abrirDetalleBajas(`BAJAS — ${pv}`, `${cnt(f => f.prov === pv)} cliente(s) que no viajan`, filas.filter(f => f.prov === pv));
     }));
     const wrap = el('div', 'table-scroll');
     const t = document.createElement('table'); t.className = 'ledger';
-    t.innerHTML = '<thead><tr><th>Cód. grupo</th><th>No viaja</th><th>Código</th><th>Cliente</th></tr></thead>';
+    t.innerHTML = `<thead><tr>${BAJAS_COLS}</tr></thead>`;
     const tb = document.createElement('tbody');
-    filas.forEach((f, i) => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${esc(f.b.codGru)}</td><td><a class="cli-link" data-i="${i}">${esc(f.b.nombreGrupo)}</a></td><td>${esc(f.b.cod)}</td><td>${esc(f.b.nombre)}</td>`;
-      tb.appendChild(tr);
-    });
+    filas.forEach((f, i) => { const tr = document.createElement('tr'); tr.innerHTML = bajasFila(f, esc, true, i); tb.appendChild(tr); });
     t.appendChild(tb); wrap.appendChild(t); pn.appendChild(wrap);
     tb.querySelectorAll('a[data-i]').forEach(a => a.addEventListener('click', () => {
       const f0 = filas[+a.getAttribute('data-i')];
-      const mismos = filas.filter(f => f.b.nombreGrupo === f0.b.nombreGrupo);
-      abrirDetalleBajas(`NO VIAJA — ${f0.b.nombreGrupo}`, `${f0.prov} · ${f0.dest} · ${mismos.length} pasajero(s)`, mismos);
+      const mismos = filas.filter(f => f.b.codGru === f0.b.codGru);
+      abrirDetalleBajas(`BAJAS — Grupo ${f0.b.codGru}`, `${f0.prov} · ${f0.dest} · ${f0.anio} · ${mismos.length} pasajero(s)`, mismos);
     }));
   }
   // =====================  CARGAR DATOS (Tango -> Excel separado por año y moneda, sin IA)  =====================
@@ -3039,7 +3045,7 @@
     setTimeout(() => q.focus(), 50);
   }
   document.addEventListener('click', (ev) => { if (ev.target.closest && ev.target.closest('#btn-mensajes')) abrirMensajes(); });
-  const ESPECIALES = [{ id: '__ALTAS_ONLINE', nombre: 'ALTAS ON LINE' }, { id: '__NO_VIAJA', nombre: 'NO VIAJA (BAJAS)' }];
+  const ESPECIALES = [{ id: '__ALTAS_ONLINE', nombre: 'ALTAS ON LINE' }, { id: '__NO_VIAJA', nombre: 'BAJAS' }];
   function renderResults() {
     const container = $('resultados');
     container.style.display = 'block';
