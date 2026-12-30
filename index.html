@@ -742,6 +742,8 @@
   .msg-pasajeros { width: 100%; box-sizing: border-box; }
   .msg-pasajeros td:nth-child(3), .msg-pasajeros td:nth-child(4) { white-space: nowrap; }
   .msg-pasajeros .grp-scroll { max-height: 420px; overflow: auto; }
+  .msg-otro { margin: 2px 0 0; padding: 4px 2px; border: none; background: none; color: #2D3A8C; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline; }
+  .msg-item:disabled { color: var(--ink); opacity: 1; }
 </style>
 </head>
 <body class="acc-locked">
@@ -758,7 +760,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V97</span>
+  <span class="version-badge">V98</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2591,7 +2593,12 @@
       res.innerHTML = h;
       res.querySelectorAll('.msg-item').forEach(b => b.addEventListener('click', () => {
         const [t, x] = lista[+b.getAttribute('data-k')];
-        res.querySelectorAll('.msg-item').forEach(z => z.classList.remove('sel')); b.classList.add('sel');
+        // Queda solo el elegido: los demás resultados desaparecen hasta que se vuelva a buscar
+        const clon = b.cloneNode(true); clon.classList.add('sel'); clon.disabled = true; clon.style.cursor = 'default';
+        res.innerHTML = ''; res.appendChild(clon);
+        const otro = document.createElement('button'); otro.type = 'button'; otro.className = 'msg-otro'; otro.textContent = 'Buscar otro';
+        otro.addEventListener('click', () => { q.value = ''; buscar(); q.focus(); });
+        res.appendChild(otro);
         if (t === 'g') verGrupo(x); else if (t === 'c') verCliente(x); else verAlta(x);
         det.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }));
