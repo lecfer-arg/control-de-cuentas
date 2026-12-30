@@ -732,6 +732,16 @@
   .msg-ico { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #DADFE8; border-radius: 9px; background: #fff; color: #2D3A8C; cursor: pointer; }
   .msg-ico:hover { background: #EEF1FD; } .msg-ico.ok { color: #14532D; border-color: #9FCBAE; background: #EEF6F0; } .msg-ico:disabled { opacity: .4; cursor: not-allowed; }
   .msg-ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .msg-combo { position: relative; margin: 6px 0 12px; }
+  .msg-combo .msg-sel { margin: 0; }
+  .msg-opts { display: none; position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); max-height: 280px; overflow: auto; background: #fff; border: 1px solid #DADFE8; border-radius: 10px; box-shadow: 0 10px 28px rgba(30,40,80,.14); padding: 4px; }
+  .msg-opts.open { display: block; }
+  .msg-opt { display: block; width: 100%; text-align: left; padding: 9px 10px; border: none; border-radius: 8px; background: transparent; font-family: inherit; font-size: 13.5px; color: var(--ink); cursor: pointer; }
+  .msg-opt.on, .msg-opt:hover { background: #EEF1FD; }
+  .msg-opt-vacio { padding: 10px; color: #8A90A2; font-size: 13px; }
+  .msg-pasajeros { width: 100%; box-sizing: border-box; }
+  .msg-pasajeros td:nth-child(3), .msg-pasajeros td:nth-child(4) { white-space: nowrap; }
+  .msg-pasajeros .grp-scroll { max-height: 420px; overflow: auto; }
 </style>
 </head>
 <body class="acc-locked">
@@ -748,7 +758,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V94</span>
+  <span class="version-badge">V97</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2463,18 +2473,42 @@
       tipos.forEach(([tipo, rotulo]) => notifs.filter(m => m.tipo === tipo).forEach(m => ops.push({ rotulo, m })));
       let h = '<div class="msg-der"><div class="grp-card-t">Mensajes</div>';
       if (!ops.length) return h + '<div class="empty-note">No hay mensajes cargados en la pestaña NOTIFICACIONES.</div></div>';
-      h += '<select class="msg-sel" aria-label="Tipo de mensaje"><option value="">Elegí un tipo de mensaje…</option>' +
-        ops.map((o, i) => `<option value="${i}">${esc(o.rotulo)} / ${esc(o.m.id)}</option>`).join('') + '</select><div class="msg-out"></div></div>';
+      h += '<div class="msg-combo"><input type="text" class="msg-sel" autocomplete="off" spellcheck="false" placeholder="Buscar o elegir un mensaje… (ej.: bienvenida)" aria-label="Buscar tipo de mensaje"><div class="msg-opts"></div></div><div class="msg-out"></div></div>';
       return { html: h, ops };
     };
     const armarVista = (izq, tipos, vals) => {
       const pd = panelDerecho(tipos, vals);
       det.innerHTML = `<div class="msg-cols"><div class="msg-izq">${izq}</div>${typeof pd === 'string' ? pd : pd.html}</div>`;
       if (typeof pd === 'string') return;
-      const sel = det.querySelector('.msg-sel'), out = det.querySelector('.msg-out');
-      sel.addEventListener('change', () => {
-        if (sel.value === '') { out.innerHTML = ''; return; }
-        const o = pd.ops[+sel.value], m = o.m, r = aplicarPlaceholders(m.texto, vals), vacio = !m.texto.trim();
+      const sel = det.querySelector('.msg-sel'), out = det.querySelector('.msg-out'), lst = det.querySelector('.msg-opts');
+      const etiqueta = (o) => `${o.rotulo} / ${o.m.id}`;
+      let visibles = [], activo = -1;
+      const pintarLista = () => {
+        const toks = gsNorm(sel.value).split(/\s+/).filter(Boolean);
+        visibles = pd.ops.map((o, i) => ({ o, i })).filter(x => { const t = gsNorm(etiqueta(x.o)); return toks.every(k => t.includes(k)); });
+        activo = visibles.length ? 0 : -1;
+        lst.innerHTML = visibles.length
+          ? visibles.map((x, k) => `<button type="button" class="msg-opt${k === 0 ? ' on' : ''}" data-i="${x.i}">${esc(etiqueta(x.o))}</button>`).join('')
+          : '<div class="msg-opt-vacio">No hay mensajes que coincidan.</div>';
+        lst.classList.add('open');
+        lst.querySelectorAll('.msg-opt').forEach(b => b.addEventListener('mousedown', (ev) => { ev.preventDefault(); elegir(+b.getAttribute('data-i')); }));
+      };
+      const marcar = () => lst.querySelectorAll('.msg-opt').forEach((b, k) => { b.classList.toggle('on', k === activo); if (k === activo) b.scrollIntoView({ block: 'nearest' }); });
+      sel.addEventListener('focus', () => { sel.select(); pintarLista(); });
+      sel.addEventListener('input', pintarLista);
+      sel.addEventListener('blur', () => setTimeout(() => lst.classList.remove('open'), 120));
+      sel.addEventListener('keydown', (ev) => {
+        if (ev.key === 'ArrowDown') { ev.preventDefault(); if (!lst.classList.contains('open')) pintarLista(); else if (visibles.length) { activo = (activo + 1) % visibles.length; marcar(); } }
+        else if (ev.key === 'ArrowUp') { ev.preventDefault(); if (visibles.length) { activo = (activo - 1 + visibles.length) % visibles.length; marcar(); } }
+        else if (ev.key === 'Enter') { ev.preventDefault(); if (activo >= 0 && visibles[activo]) elegir(visibles[activo].i); }
+        else if (ev.key === 'Escape' && lst.classList.contains('open')) { ev.stopPropagation(); lst.classList.remove('open'); }
+      });
+      const elegir = (i) => {
+        sel.value = etiqueta(pd.ops[i]); lst.classList.remove('open'); sel.blur();
+        mostrar(i);
+      };
+      const mostrar = (i) => {
+        const o = pd.ops[i], m = o.m, r = aplicarPlaceholders(m.texto, vals), vacio = !m.texto.trim();
         const cuerpo = esc(r.plano).replace(/\/(COLEGIO|DESTINO|CONTRATO|CL|PASAJERO)\//gi, (x) => `<mark class="ph-miss">${x}</mark>`);
         out.innerHTML = `<div class="msg-card">
           <div class="msg-card-h"><b>${esc(o.rotulo)} / ${esc(m.id)}</b>${r.faltan.length ? `<span class="msg-faltan">Campos sin completar: ${esc(r.faltan.join(' '))}</span>` : ''}</div>
@@ -2489,7 +2523,7 @@
           ic.innerHTML = ok ? '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ic.innerHTML;
           setTimeout(() => { ic.classList.remove('ok'); ic.title = 'Copiar texto'; ic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>'; }, 1600);
         });
-      });
+      };
     };
     const valsGrupo = (r0) => ({ colegio: titulo1(r0.colegio, true), destino: r0.destino, contrato: r0.codGru });
 
@@ -2497,8 +2531,26 @@
       const r0 = e.r, vals = valsGrupo(r0);
       det.innerHTML = '';
       const cab = `<div class="grp-title"><div class="grp-title-row"><h2>${esc(r0.colegio || '—')}</h2></div>
-        <div class="grp-sub">Grupo ${esc(r0.codGru)}${r0.nombreGru ? ' — ' + esc(r0.nombreGru) : ''}</div></div>${infoGrupoHtml(r0, e.data, e.tab, esc)}`;
+        <div class="grp-sub">Grupo ${esc(r0.codGru)}${r0.nombreGru ? ' — ' + esc(r0.nombreGru) : ''}</div></div>${infoGrupoHtml(r0, e.data, e.tab, esc)}
+        <div class="grp-card msg-pasajeros" style="margin-top:14px;">
+          <div class="grp-card-t">Lista de pasajeros <span class="grp-badge" id="msg-pas-n"></span></div>
+          <div class="det-tools" style="padding:0 0 10px;"><label><input type="checkbox" id="msg-pas-todos"> Incluir también dados de baja y otros estados</label></div>
+          <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th>N° cliente</th><th>Nombre completo</th><th>DNI</th><th>Último pago registrado</th></tr></thead><tbody id="msg-pas-body"></tbody></table></div>
+        </div>`;
       armarVista(cab, [['GRUPO', 'Colegio']], vals);
+      const clave = gk(r0.provincia, r0.codGru), mismo = (x) => gk(x.provincia, x.codGru) === clave;
+      const activos = calcularActivosCorrectos(e.data).filter(mismo), todos = e.data.results.filter(mismo);
+      const chk = det.querySelector('#msg-pas-todos'), body = det.querySelector('#msg-pas-body');
+      const pintarPas = () => {
+        const filas = (chk.checked ? todos : activos).slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+        det.querySelector('#msg-pas-n').textContent = filas.length;
+        body.innerHTML = filas.map((r, i) => `<tr><td><a class="cli-link" data-k="${i}">${esc(r.cod)}</a></td><td><a class="cli-link" data-k="${i}">${esc(r.nombre)}</a></td>
+          <td>${esc(state.dniPorCliente.get(String(r.cod).trim()) || '') || '<span style="color:#8A90A2;">no registrado</span>'}</td>
+          <td>${r.ultimoPago ? esc(fmtDate(r.ultimoPago)) : '—'}</td></tr>`).join('')
+          || '<tr><td colspan="4" style="text-align:center; color:#8A90A2; padding:14px;">No hay pasajeros para mostrar.</td></tr>';
+        body.querySelectorAll('a[data-k]').forEach(a => a.addEventListener('click', () => abrirDetalleCliente(filas[+a.getAttribute('data-k')], e.data, e.tab)));
+      };
+      chk.addEventListener('change', pintarPas); pintarPas();
     };
     const verCliente = (e) => {
       const r = e.r, vals = { ...valsGrupo(r), cl: r.cod, pasajero: titulo1(r.nombre, false) };
