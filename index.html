@@ -794,7 +794,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V114</span>
+  <span class="version-badge">V115</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1863,7 +1863,7 @@
     const ix = (re, def) => { const i = hdr.findIndex(h => re.test(h)); return i < 0 ? def : i; };
     const iGru = ix(/^COD.*GRUPO/, 0), iCod = ix(/^COD.*CLIENTE/, 2), iCli = ix(/^CLIENTE/, 3), iEmp = ix(/GRUPO\s+EMPRESARIO/, 4);
     const txt = (v) => String(v == null ? '' : v).trim();
-    return vals.slice(1).map(r => ({ codGru: txt(r[iGru]), cod: txt(r[iCod]), nombre: txt(r[iCli]), grupoEmp: txt(r[iEmp]) })).filter(x => x.cod);
+    return vals.slice(1).map(r => ({ codGru: txt(r[iGru]), cod: txt(r[iCod]), nombre: txt(r[iCli]), grupoEmp: txt(r[iEmp]).replace(/^\s*\d{3,}\s*[-–—:]*\s*(?=\d{2}\s*-)/, '') })).filter(x => x.cod);
   }
   // Pestaña BAJAS de "{Provincia} - cuentas a analizar": COD GRUPO | NO VIAJA | COD CLIENTE | CLIENTE
   function bajasFromAOA(vals) {
@@ -2415,12 +2415,12 @@
   const PROV_LETRA = { T: 'Tucumán', K: 'Catamarca', J: 'Jujuy', S: 'Salta' };
   // Una alta es válida si está en el grupo 999999 y su grupo empresario de referencia tiene el formato correcto (AA-P-EGR-XXX-...)
   function altasValidas() {
-    const out = [];
+    const out = []; altasValidas.omitidas = [];
     (state.altasOnline || []).forEach(a => {
       if (String(a.codGru).trim() !== '999999') return;
       const emp = String(a.grupoEmp || '');
       const m = emp.toUpperCase().match(/^\s*(\d{2})\s*-\s*([A-Z])\s*-\s*EGR\s*-\s*[A-Z]{2,5}/);
-      if (!m || !PROV_LETRA[m[2]]) return;
+      if (!m || !PROV_LETRA[m[2]]) { altasValidas.omitidas.push(a); return; }
       out.push({ a, anio: 2000 + (+m[1]), prov: PROV_LETRA[m[2]], dest: getDestinoInfo(emp).label, cole: getColegioFromNombre(emp) });
     });
     return out;
@@ -2448,6 +2448,11 @@
     const filas = altasValidas();
     pn.classList.add('altas-panel');
     pn.appendChild(el('div', 'section-title', `ALTAS ON LINE (${filas.length})`));
+    const omit = altasValidas.omitidas || [];
+    if (omit.length) {
+      const nt = el('div', 'empty-note', `⚠ ${omit.length} cliente(s) de la planilla no se muestran porque su GRUPO EMPRESARIO está vacío o no tiene el formato AA-P-EGR-DESTINO-… (por ejemplo “27-T-EGR-CBW-13/8-COLEGIO”). Códigos: ${omit.slice(0, 40).map(a => esc(a.cod)).join(', ')}${omit.length > 40 ? '…' : ''}`);
+      nt.style.cssText = 'background:#FFF8E6;border-color:#E8D08A;color:#7A5B00;text-align:left;margin-bottom:10px;'; pn.appendChild(nt);
+    }
     if (!filas.length) { pn.appendChild(el('div', 'empty-note', 'No hay clientes en ALTAS ON LINE por ahora.')); return; }
     pn.appendChild(el('div', 'empty-note', 'Clientes nuevos o reactivados con contrato firmado. Quedan en el grupo 999999 hasta que paguen la seña y se pasen a su grupo empresario. Hacé clic en una provincia o en un colegio para ver su detalle.'));
     // Resumen: todas las combinaciones provincia x año x destino (aunque estén en cero)
