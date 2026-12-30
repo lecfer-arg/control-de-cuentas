@@ -760,7 +760,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V98</span>
+  <span class="version-badge">V99</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1490,29 +1490,59 @@
     CATAMARCA: '1xgG2eoMs_RZM_3qFOcy-1QdOqcatwfcRGvHTSxGNYD0',
   };
 
-  async function gsFetchSheetTitles(spreadsheetId) {
-    const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?key=${GS_API_KEY}&fields=sheets.properties.title`;
-    const resp = await fetch(url);
-    if (!resp.ok) {
-      const body = await resp.json().catch(() => ({}));
-      throw new Error(`No se pudo obtener la lista de pestañas (HTTP ${resp.status}) ${body.error ? body.error.message : ''}`);
+  // Google limita las lecturas por minuto: se reintenta con espera si responde 429/503, y se guardan en memoria
+  // la lista de pestañas y los valores leídos (60 s) para no repetir lecturas dentro de la misma carga.
+  const GS_TTL = 60000;
+  const GS_CACHE = { titles: new Map(), values: new Map() };
+  function gsLimpiarCache() { GS_CACHE.titles.clear(); GS_CACHE.values.clear(); }
+  async function gsFetch(url) {
+    const esperas = [6000, 12000, 20000];
+    for (let i = 0; ; i++) {
+      const resp = await fetch(url);
+      if ((resp.status === 429 || resp.status === 503) && i < esperas.length) {
+        try { setCargaEstado(`⏳ Google limitó las lecturas por minuto. Reintentando en ${esperas[i] / 1000} segundos…`, 'cargando'); } catch (e) {}
+        await new Promise(r => setTimeout(r, esperas[i]));
+        continue;
+      }
+      return resp;
     }
-    const data = await resp.json();
-    return (data.sheets || []).map(s => s.properties.title);
+  }
+
+  function gsFetchSheetTitles(spreadsheetId) {
+    const hit = GS_CACHE.titles.get(spreadsheetId);
+    if (hit && Date.now() - hit.t < GS_TTL) return hit.p;
+    const p = (async () => {
+      const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?key=${GS_API_KEY}&fields=sheets.properties.title`;
+      const resp = await gsFetch(url);
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({}));
+        throw new Error(`No se pudo obtener la lista de pestañas (HTTP ${resp.status}) ${body.error ? body.error.message : ''}`);
+      }
+      const data = await resp.json();
+      return (data.sheets || []).map(s => s.properties.title);
+    })();
+    GS_CACHE.titles.set(spreadsheetId, { t: Date.now(), p });
+    p.catch(() => GS_CACHE.titles.delete(spreadsheetId));
+    return p;
   }
 
   async function gsFetchValuesBatch(spreadsheetId, sheetNames) {
     if (!sheetNames.length) return {};
-    const params = sheetNames.map(n => `ranges=${encodeURIComponent(n)}`).join('&');
+    const out = {}, faltan = [], ahora = Date.now();
+    sheetNames.forEach(n => {
+      const hit = GS_CACHE.values.get(spreadsheetId + '|' + n);
+      if (hit && ahora - hit.t < GS_TTL) out[n] = hit.v; else faltan.push(n);
+    });
+    if (!faltan.length) return out;
+    const params = faltan.map(n => `ranges=${encodeURIComponent(n)}`).join('&');
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchGet?${params}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&key=${GS_API_KEY}`;
-    const resp = await fetch(url);
+    const resp = await gsFetch(url);
     if (!resp.ok) {
       const body = await resp.json().catch(() => ({}));
       throw new Error(`No se pudieron leer las pestañas (HTTP ${resp.status}) ${body.error ? body.error.message : ''}`);
     }
     const data = await resp.json();
-    const out = {};
-    (data.valueRanges || []).forEach((vr, i) => { out[sheetNames[i]] = vr.values || []; });
+    (data.valueRanges || []).forEach((vr, i) => { out[faltan[i]] = vr.values || []; GS_CACHE.values.set(spreadsheetId + '|' + faltan[i], { t: Date.now(), v: vr.values || [] }); });
     return out;
   }
 
@@ -1821,6 +1851,12 @@
   }
   async function cargarDnisEnEstado() {
     let msg;
+    // Una sola lectura para las 4 pestañas de Condiciones que se usan acá (DNI, mensajes, altas y vendedores)
+    try {
+      const ts = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
+      const quiero = ts.filter(t => (/DNI/i.test(t) && /CL/i.test(t)) || /NOTIFICACION|ALTAS|VENDEDOR/i.test(t));
+      await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, quiero);
+    } catch (err) { /* cada lectura informa su propio error */ }
     try { state.dniPorCliente = await leerDnis(); msg = `${state.dniPorCliente.size} DNI cargados`; }
     catch (err) { state.dniPorCliente = new Map(); msg = `⚠ sin DNI (${err.message})`; }
     try { state.notificaciones = await leerNotificaciones(); msg += ` · ${state.notificaciones.length} mensajes`; }
@@ -1872,6 +1908,7 @@
   function cargaOcultar() { clearInterval(pg.timer); pg.actual = 100; pintarCarga(); setTimeout(() => $('carga-overlay').classList.remove('on'), 350); }
 
   async function cargarDatosDeProvincia(provincia) {
+    gsLimpiarCache(); // "Actualizar" siempre trae datos frescos
     $('btn-actualizar').disabled = true;
     $('btn-analizar').disabled = true;
     const esTodasCarga = provincia === 'TODAS';
