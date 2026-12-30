@@ -794,7 +794,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V115</span>
+  <span class="version-badge">V116</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2356,17 +2356,26 @@
       if (e.r.estado !== 'DADO DE BAJA') grupos.get(k).n++;
     });
     const gl = [...grupos.values()].sort((a, b) => (String(a.e.cg) === unido ? 0 : 1) - (String(b.e.cg) === unido ? 0 : 1));
-    return { cli, gl };
+    // Clientes de ALTAS ON LINE y BAJAS (se encuentran por código de cliente, nombre, colegio, etc.)
+    const ab = [];
+    const vistoA = new Set();
+    altasValidas().forEach(f => { vistoA.add(f.a); ab.push({ tipo: 'alta', f, h: gsNorm([f.a.cod, f.a.nombre, f.cole, f.prov, f.dest, f.anio, f.a.grupoEmp].join(' ')) }); });
+    (state.altasOnline || []).forEach(a => { if (String(a.codGru).trim() === '999999' && !vistoA.has(a)) ab.push({ tipo: 'alta', f: { a, anio: '—', prov: '—', dest: '—', cole: a.grupoEmp || '—' }, h: gsNorm([a.cod, a.nombre, a.grupoEmp].join(' ')) }); });
+    bajasValidas().forEach(f => ab.push({ tipo: 'baja', f, h: gsNorm([f.b.cod, f.b.nombre, f.b.codGru, f.prov, f.dest, f.anio].join(' ')) }));
+    const abRes = ab.filter(x => toks.every(t => x.h.includes(t)));
+    abRes.forEach(x => { x.p = String(x.tipo === 'alta' ? x.f.a.cod : x.f.b.cod).trim() === unido ? 0 : 1; });
+    abRes.sort((a, b) => a.p - b.p);
+    return { cli, gl, ab: abRes };
   }
   function gsPintar() {
     const inp = document.getElementById('gs-input'), res = document.getElementById('gs-res');
     const q = inp.value.trim();
     if (q.length < 2) { res.classList.remove('on'); res.innerHTML = ''; return; }
     const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const { cli, gl } = gsBuscar(q);
+    const { cli, gl, ab } = gsBuscar(q);
     const MAXC = 30, MAXG = 8, items = [];
     let h = '';
-    if (!cli.length && !gl.length) h = '<div class="gs-vacio">No encontré nada para “' + esc(q) + '” en ninguna provincia ni año.</div>';
+    if (!cli.length && !gl.length && !ab.length) h = '<div class="gs-vacio">No encontré nada para “' + esc(q) + '” en ninguna provincia ni año.</div>';
     if (gl.length) {
       h += `<div class="gs-sec">Colegios / grupos (${gl.length})</div>`;
       gl.slice(0, MAXG).forEach(g => { items.push({ t: 'g', e: g.e }); h += `<button type="button" class="gs-item" data-i="${items.length - 1}"><b>${esc(g.e.r.colegio || '—')}</b><span class="gs-tag">Grupo ${esc(g.e.r.codGru)}</span><small>${esc(g.e.r.nombreGru || '')} · ${esc(nomProv(g.e.r.provincia))} · ${esc(g.e.tab)} · ${g.n} pasajero${g.n === 1 ? '' : 's'} activo${g.n === 1 ? '' : 's'}</small></button>`; });
@@ -2381,9 +2390,20 @@
       });
       if (cli.length > MAXC) h += `<div class="gs-mas">y ${cli.length - MAXC} pasajeros más: escribí algo más específico para acotar.</div>`;
     }
+    if (ab.length) {
+      h += `<div class="gs-sec">Altas on line y bajas (${ab.length})</div>`;
+      ab.slice(0, MAXC).forEach(x => {
+        items.push({ t: x.tipo === 'alta' ? 'a' : 'b', x });
+        const alta = x.tipo === 'alta', cod = alta ? x.f.a.cod : x.f.b.cod, nom = alta ? x.f.a.nombre : x.f.b.nombre;
+        h += `<button type="button" class="gs-item" data-i="${items.length - 1}"><b>${esc(nom)}</b><span class="gs-tag${alta ? '' : ' baja'}">${alta ? 'ALTA ON LINE' : 'BAJA'}</span><small>Cliente ${esc(cod)} · ${esc(alta ? x.f.cole : 'Grupo ' + x.f.b.codGru)} · ${esc(x.f.prov)} · ${esc(x.f.dest)}${x.f.anio !== '—' ? ' · ' + esc(x.f.anio) : ''}</small></button>`;
+      });
+      if (ab.length > MAXC) h += `<div class="gs-mas">y ${ab.length - MAXC} más: escribí algo más específico para acotar.</div>`;
+    }
     res.innerHTML = h; res.classList.add('on');
     res.querySelectorAll('.gs-item').forEach(b => b.addEventListener('click', () => {
       const it = items[+b.dataset.i]; res.classList.remove('on');
+      if (it.t === 'a') { abrirDetalleAltas(`ALTA ON LINE — Cliente ${it.x.f.a.cod}`, `${it.x.f.a.nombre} · esperando pago para activar`, [it.x.f]); return; }
+      if (it.t === 'b') { abrirDetalleBajas(`BAJA — Cliente ${it.x.f.b.cod}`, `${it.x.f.b.nombre} · ${it.x.f.prov} · ${it.x.f.dest}`, [it.x.f]); return; }
       if (!restaurarTodas()) return;
       if (it.t === 'c') abrirDetalleCliente(it.e.r, it.e.data, it.e.tab);
       else abrirListadoGrupo(it.e.r, it.e.data, it.e.tab, calcularActivosCorrectos(it.e.data));
