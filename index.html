@@ -794,7 +794,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V112</span>
+  <span class="version-badge">V113</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -2603,7 +2603,8 @@
       // No viaja: solo valen AA-P-...NO VIAJA... con destino CBW / VCP / CUN / BRC
       if (/NO\s*VIAJA/i.test(nombre)) {
         const nu = nombre.toUpperCase(), mb = nu.match(/^\s*(\d{2})\s*-\s*([TKJS])\b/), db = nu.match(/(?:^|[^A-Z])(CBW|VCP|BCP|CUN|BRC)(?![A-Z])/);
-        if (mb && db && codC && (!letraProv || mb[2] === letraProv)) { const k = codC; if (!bajas.has(k)) bajas.set(k, { codGru: val(fila, iGru), nombreGrupo: nombre, cod: val(fila, iCli), nombre: val(fila, iRaz) }); } else bajasOmitidas++;
+        if (mb && db && codC && (!letraProv || mb[2] === letraProv) && 2000 + (+mb[1]) < 2026) previas++;
+        else if (mb && db && codC && (!letraProv || mb[2] === letraProv)) { const k = codC; if (!bajas.has(k)) bajas.set(k, { codGru: val(fila, iGru), nombreGrupo: nombre, cod: val(fila, iCli), nombre: val(fila, iRaz) }); } else bajasOmitidas++;
         continue;
       }
       if (codC && /^\s*\d{2}\s*-\s*[TKJS]\s*-\s*EGR\s*-\s*[A-Z]{2,5}/i.test(nombre)) { if (!refs.has(codC)) refs.set(codC, new Set()); refs.get(codC).add(nombre); }
