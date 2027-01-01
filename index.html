@@ -794,7 +794,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V116</span>
+  <span class="version-badge">V120</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1856,14 +1856,25 @@
     m.forEach(v => normalizarVendedor(v)); // fija la etiqueta de cada vendedor/dupla según el orden de la planilla
     return m;
   }
-  // Pestaña ALTAS ON LINE de "{Provincia} - cuentas a analizar": COD GRUPO | ALTAS ON LINE | COD CLIENTE | CLIENTE | GRUPO EMPRESARIO
+  // Pestaña ALTAS ON LINE del archivo CONDICIONES (se completa a mano)
+  async function leerAltasOnline() {
+    const titles = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
+    const t = titles.find(x => /ALTAS/i.test(x));
+    if (!t) throw new Error('no se encontró la pestaña "ALTAS ON LINE" en Condiciones');
+    return altasFromAOA((await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, [t]))[t] || []);
+  }
+  // Formato de la pestaña ALTAS ON LINE: COD GRUPO | ALTAS ON LINE | COD CLIENTE | CLIENTE | GRUPO EMPRESARIO
   function altasFromAOA(vals) {
     if (!vals || !vals.length) return [];
     const hdr = vals[0].map(h => String(h || '').trim().toUpperCase());
     const ix = (re, def) => { const i = hdr.findIndex(h => re.test(h)); return i < 0 ? def : i; };
     const iGru = ix(/^COD.*GRUPO/, 0), iCod = ix(/^COD.*CLIENTE/, 2), iCli = ix(/^CLIENTE/, 3), iEmp = ix(/GRUPO\s+EMPRESARIO/, 4);
     const txt = (v) => String(v == null ? '' : v).trim();
-    return vals.slice(1).map(r => ({ codGru: txt(r[iGru]), cod: txt(r[iCod]), nombre: txt(r[iCli]), grupoEmp: txt(r[iEmp]).replace(/^\s*\d{3,}\s*[-–—:]*\s*(?=\d{2}\s*-)/, '') })).filter(x => x.cod);
+    // GRUPO EMPRESARIO viene como "23292 - 27-K-EGR-CBW-13/8-COLEGIO": el número del principio es el código del grupo empresario
+    return vals.slice(1).map(r => {
+      const raw = txt(r[iEmp]), mc = raw.match(/^\s*(\d{3,})\s*[-–—:]*\s*(?=\d{2}\s*-)/);
+      return { codGru: txt(r[iGru]), cod: txt(r[iCod]), nombre: txt(r[iCli]), grupoEmp: mc ? raw.slice(mc[0].length) : raw, codGE: mc ? mc[1] : '' };
+    }).filter(x => x.cod);
   }
   // Pestaña BAJAS de "{Provincia} - cuentas a analizar": COD GRUPO | NO VIAJA | COD CLIENTE | CLIENTE
   function bajasFromAOA(vals) {
@@ -1876,9 +1887,8 @@
   }
   // Altas y bajas salen de las planillas de cada provincia (una sola provincia, o las 4 en TODAS)
   function aplicarAltasBajas(snaps) {
-    state.altasOnline = snaps.flatMap(sn => sn.altas || []);
     state.bajasNoViaja = snaps.flatMap(sn => sn.bajas || []);
-    return snaps.filter(sn => sn.tieneAltas === false || sn.tieneBajas === false).map(sn => `${sn.provincia}: falta la pestaña ${sn.tieneAltas === false ? 'ALTAS ON LINE' : 'BAJAS'}`);
+    return snaps.filter(sn => sn.tieneBajas === false).map(sn => `${sn.provincia}: falta la pestaña BAJAS`);
   }
   // Pestaña NOTIFICACIONES de Condiciones: ID TIPO | ID COMUNICADO | TEXTO | OBSERVACIONES
   async function leerNotificaciones() {
@@ -1906,11 +1916,13 @@
     // Una sola lectura para las 4 pestañas de Condiciones que se usan acá (DNI, mensajes, altas y vendedores)
     try {
       const ts = await gsFetchSheetTitles(GS_SHEET_IDS.CONDICIONES);
-      const quiero = ts.filter(t => (/DNI/i.test(t) && /CL/i.test(t)) || /NOTIFICACION|VENDEDOR/i.test(t));
+      const quiero = ts.filter(t => (/DNI/i.test(t) && /CL/i.test(t)) || /NOTIFICACION|ALTAS|VENDEDOR/i.test(t));
       await gsFetchValuesBatch(GS_SHEET_IDS.CONDICIONES, quiero);
     } catch (err) { /* cada lectura informa su propio error */ }
     try { state.dniPorCliente = await leerDnis(); msg = `${state.dniPorCliente.size} DNI cargados`; }
     catch (err) { state.dniPorCliente = new Map(); msg = `⚠ sin DNI (${err.message})`; }
+    try { state.altasOnline = await leerAltasOnline(); msg += ` · ${state.altasOnline.length} altas on line`; }
+    catch (err) { state.altasOnline = []; msg += ` · ⚠ sin altas on line (${err.message})`; }
     try { state.notificaciones = await leerNotificaciones(); msg += ` · ${state.notificaciones.length} mensajes`; }
     catch (err) { state.notificaciones = []; msg += ` · ⚠ sin mensajes (${err.message})`; }
     try { state.vendedorPorGrupo = await leerVendedores(); msg += ` · ${state.vendedorPorGrupo.size} grupos con vendedor`; }
@@ -1962,6 +1974,7 @@
     $('btn-actualizar').disabled = true;
     $('btn-analizar').disabled = true;
     const esTodasCarga = provincia === 'TODAS';
+    if (esTodasCarga) state.cacheProv = {}; else if (state.cacheProv) delete state.cacheProv[provincia];
     setCargaEstado(esTodasCarga ? '⟳ Cargando las 4 provincias desde Google Sheets...' : `⟳ Cargando datos de ${provincia} desde Google Sheets...`, 'cargando');
     cargaMostrar(esTodasCarga ? 'CARGANDO TODA LA INFO, DAME UNOS SEGUNDOS' : `CARGANDO LA INFO DE ${provincia}, DAME UNOS SEGUNDOS`);
 
@@ -1994,6 +2007,11 @@
       state.snapsTodas = null;
       cargaPct(5, `Leyendo ${provincia}…`, 72);
       const snap = await leerProvincia(provincia);
+      if (state.cacheTodas) { // la caché de TODAS queda con esta provincia actualizada; sus resultados agregados ya no son los de ahora
+        const k = state.cacheTodas.snaps.findIndex(x => x.provincia === provincia);
+        if (k >= 0) state.cacheTodas.snaps[k] = snap;
+        state.cacheTodas.resultsStale = true;
+      }
       state.condFileProvincia = provincia;
       state.condFileRaw = snap.condRaw;
       state.cuentasSheets = snap.cuentasSheets;
@@ -2037,6 +2055,7 @@
 
   // Si cambia el mes de evaluación y ya hay datos cargados, se vuelve a analizar solo.
   $('cfg-lasteval').addEventListener('change', () => {
+    state.cacheProv = {}; if (state.cacheTodas) state.cacheTodas.resultsStale = true;
     if (state.cuentasSheets.some(s => s.checked) && state.provinciaActual) runAnalysis();
   });
 
@@ -2273,6 +2292,7 @@
         state.results = results;
         if (state.provinciaActual === 'TODAS' && state.snapsTodas) state.cacheTodas = { snaps: state.snapsTodas, cuentasSheets: state.cuentasSheets, condFileRaw: state.condFileRaw, results, vendedores: state.vendedorPorGrupo };
         state.gruposNoReconocidos = Array.from(noRec.entries()).map(([codGru, v]) => ({ codGru, nombre: v.nombre, code: v.code }));
+        if (state.provinciaActual !== 'TODAS') (state.cacheProv = state.cacheProv || {})[state.provinciaActual] = { results, gruposNoReconocidos: state.gruposNoReconocidos };
         state.activeTab = ordenarTabs(Object.keys(results))[0] || null;
         renderResults();
       } catch (err) {
@@ -2314,9 +2334,9 @@
   let gsIndice = null, gsIndiceDe = null;
   // El buscador usa siempre el análisis de TODAS las provincias (aunque la vista actual sea una sola provincia)
   const gsBase = () => state.cacheTodas ? state.cacheTodas.results : (hayProv() ? state.results : null);
-  function restaurarTodas() {
+  function restaurarTodas(forzar) {
     const c = state.cacheTodas; if (!c) return false;
-    if (hayProv()) return true;
+    if (hayProv() && !forzar) return true;
     state.provinciaActual = 'TODAS'; $('sel-provincia-global').value = 'TODAS';
     state.snapsTodas = c.snaps; state.condFileProvincia = 'TODAS'; state.condFileRaw = c.condFileRaw; aplicarAltasBajas(c.snaps);
     state.cuentasSheets = c.cuentasSheets; state.saldosPorHoja = {}; state.results = c.results; state.vendedorPorGrupo = c.vendedores;
@@ -2359,7 +2379,7 @@
     // Clientes de ALTAS ON LINE y BAJAS (se encuentran por código de cliente, nombre, colegio, etc.)
     const ab = [];
     const vistoA = new Set();
-    altasValidas().forEach(f => { vistoA.add(f.a); ab.push({ tipo: 'alta', f, h: gsNorm([f.a.cod, f.a.nombre, f.cole, f.prov, f.dest, f.anio, f.a.grupoEmp].join(' ')) }); });
+    altasValidas().forEach(f => { vistoA.add(f.a); ab.push({ tipo: 'alta', f, h: gsNorm([f.a.cod, f.a.nombre, f.cole, f.prov, f.dest, f.anio, f.a.grupoEmp, f.codGE].join(' ')) }); });
     (state.altasOnline || []).forEach(a => { if (String(a.codGru).trim() === '999999' && !vistoA.has(a)) ab.push({ tipo: 'alta', f: { a, anio: '—', prov: '—', dest: '—', cole: a.grupoEmp || '—' }, h: gsNorm([a.cod, a.nombre, a.grupoEmp].join(' ')) }); });
     bajasValidas().forEach(f => ab.push({ tipo: 'baja', f, h: gsNorm([f.b.cod, f.b.nombre, f.b.codGru, f.prov, f.dest, f.anio].join(' ')) }));
     const abRes = ab.filter(x => toks.every(t => x.h.includes(t)));
@@ -2441,7 +2461,7 @@
       const emp = String(a.grupoEmp || '');
       const m = emp.toUpperCase().match(/^\s*(\d{2})\s*-\s*([A-Z])\s*-\s*EGR\s*-\s*[A-Z]{2,5}/);
       if (!m || !PROV_LETRA[m[2]]) { altasValidas.omitidas.push(a); return; }
-      out.push({ a, anio: 2000 + (+m[1]), prov: PROV_LETRA[m[2]], dest: getDestinoInfo(emp).label, cole: getColegioFromNombre(emp) });
+      out.push({ a, anio: 2000 + (+m[1]), prov: PROV_LETRA[m[2]], dest: getDestinoInfo(emp).label, cole: getColegioFromNombre(emp), codGE: a.codGE || '' });
     });
     return out;
   }
@@ -2452,8 +2472,8 @@
     ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
       <button class="grp-back" type="button">← Volver</button>
       <div class="grp-title"><div class="grp-title-row"><h2>${esc(titulo)}</h2></div><div class="grp-sub">${esc(sub)}</div></div>
-      <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Provincia</th><th>Colegio</th><th>Destino</th><th class="num">Año</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>
-      <tbody>${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.prov)}</td><td>${esc(f.cole)}</td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td></tr>`).join('')}</tbody></table></div>
+      <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Provincia</th><th>Colegio</th><th>Código grupo</th><th>Destino</th><th class="num">Año</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>
+      <tbody>${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.prov)}</td><td>${esc(f.cole)}</td><td>${esc(f.codGE || '—')}</td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td></tr>`).join('')}</tbody></table></div>
     </div>`;
     document.body.appendChild(ov);
     const prevOverflow = document.body.style.overflow;
@@ -2499,11 +2519,11 @@
 
     const wrap = el('div', 'table-scroll');
     const t = document.createElement('table'); t.className = 'ledger';
-    t.innerHTML = '<thead><tr><th>Provincia</th><th>Grupo</th><th>Colegio</th><th>Destino</th><th class="num">Año</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>';
+    t.innerHTML = '<thead><tr><th>Provincia</th><th>Grupo</th><th>Colegio</th><th>Código grupo</th><th>Destino</th><th class="num">Año</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>';
     const tb = document.createElement('tbody');
     filas.forEach((f, i) => {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${esc(f.prov)}</td><td>999999</td><td><a class="cli-link" data-i="${i}">${esc(f.cole)}</a></td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td>`;
+      tr.innerHTML = `<td>${esc(f.prov)}</td><td>999999</td><td><a class="cli-link" data-i="${i}">${esc(f.cole)}</a></td><td>${esc(f.codGE || '—')}</td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td>`;
       tb.appendChild(tr);
     });
     t.appendChild(tb); wrap.appendChild(t); pn.appendChild(wrap);
@@ -2735,7 +2755,6 @@
       if (it) it.res.otros.filas.forEach(f => otros.push({ fila: f.fila, motivo: `Archivo de ${mon === 'USD' ? 'dólares' : 'pesos'}: ${f.motivo}` }));
     });
     const hojaSimple = (enc, filas) => { const w = {}; enc.forEach((t, c) => { w[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: t }; }); filas.forEach((f, i) => f.forEach((v, c) => { if (v !== '' && v != null) w[XLSX.utils.encode_cell({ r: i + 1, c })] = typeof v === 'number' ? { t: 'n', v } : { t: 's', v: String(v) }; })); w['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: enc.length - 1 } }); w['!cols'] = enc.map(() => ({ wch: 24 })); return w; };
-    XLSX.utils.book_append_sheet(wb, hojaSimple(['COD GRUPO', 'ALTAS ON LINE', 'COD CLIENTE', 'CLIENTE', 'GRUPO EMPRESARIO'], []), 'ALTAS ON LINE'); // solo encabezados: se completa a mano
     XLSX.utils.book_append_sheet(wb, hojaSimple(['COD GRUPO', 'NO VIAJA', 'COD CLIENTE', 'CLIENTE'], ab.bajas.map(b => [b.codGru, b.nombreGrupo, b.cod, b.nombre])), 'BAJAS');
     if (otros.length) XLSX.utils.book_append_sheet(wb, construir(otros, true), 'Otros');
     return wb;
@@ -2792,7 +2811,7 @@
           res.otros.filas.forEach(x => otrosAll.push(x.fila));
         });
         const ab = juntarAltasBajas(lista, prov);
-        h += `<tr><td><b>ALTAS ON LINE</b> <span style="color:#8A90A2;">(solo columnas, se completa a mano)</span></td><td class="num">—</td><td></td><td></td></tr><tr><td><b>BAJAS</b> <span style="color:#8A90A2;">(no viaja)</span></td><td class="num">${ab.bajas.length}</td><td class="num">${new Set(ab.bajas.map(b => String(b.cod))).size}</td><td class="num">${new Set(ab.bajas.map(b => String(b.codGru))).size}</td></tr>`;
+        h += `<tr><td><b>BAJAS</b> <span style="color:#8A90A2;">(no viaja)</span></td><td class="num">${ab.bajas.length}</td><td class="num">${new Set(ab.bajas.map(b => String(b.cod))).size}</td><td class="num">${new Set(ab.bajas.map(b => String(b.codGru))).size}</td></tr>`;
         if (otrosAll.length) { const r0 = lista[0].res; h += `<tr><td><b>Otros</b> <span style="color:#8A90A2;">(no coinciden con la moneda o no se pudo leer)</span></td><td class="num">${otrosAll.length}</td><td class="num">${r0.iCli >= 0 ? new Set(otrosAll.map(f => String((f[r0.iCli] || {}).v))).size : '—'}</td><td class="num">${r0.iGru >= 0 ? new Set(otrosAll.map(f => String((f[r0.iGru] || {}).v))).size : '—'}</td></tr>`; }
         h += `<tr style="background:#F4F6FB;"><td><b>Total filas leídas</b></td><td class="num"><b>${totalFilas}</b></td><td></td><td></td></tr></tbody></table></div>`;
         if (sinNada) h = '<div class="msg-warn">⚠ No quedó ninguna fila para pasar a las pestañas de año. Revisá que cada archivo esté en su lugar (pesos / dólares).</div>' + h;
@@ -4068,8 +4087,45 @@
       return;
     }
 
+    // Si ya se cargó todo al entrar, no se vuelve a leer Google Sheets: se usa lo que ya está en memoria
+    const c = state.cacheTodas;
+    if (prov === 'TODAS' && c && !c.resultsStale && restaurarTodas(true)) return;
+    const snapC = prov !== 'TODAS' && c && c.snaps.find(x => x.provincia === prov);
+    if (snapC) { await mostrarProvinciaCargada(prov, snapC); return; }
     await cargarDatosDeProvincia(prov);
   });
+
+  async function mostrarProvinciaCargada(provincia, snap) {
+    const previo = state.cacheProv && state.cacheProv[provincia];
+    if (previo) { // ya analizada antes: se muestra al instante, sin cargar ni volver a calcular
+      state.snapsTodas = null; state.condFileProvincia = provincia; state.condFileRaw = snap.condRaw;
+      state.cuentasSheets = snap.cuentasSheets; state.saldosPorHoja = snap.saldosPorHoja; aplicarAltasBajas([snap]);
+      state.results = previo.results; state.gruposNoReconocidos = previo.gruposNoReconocidos;
+      state.activeTab = ordenarTabs(Object.keys(previo.results))[0] || null;
+      $('btn-actualizar').disabled = false; updateAnalizarState();
+      setCargaEstado(`✓ ${provincia} — datos ya cargados (no se volvió a leer Google Sheets). Usá “Actualizar” para traer datos frescos.`, 'ok');
+      renderResults();
+      return;
+    }
+    $('btn-actualizar').disabled = true; $('btn-analizar').disabled = true;
+    cargaMostrar(`MOSTRANDO ${provincia}, DAME UN MOMENTO`);
+    try {
+      state.snapsTodas = null;
+      state.condFileProvincia = provincia;
+      state.condFileRaw = snap.condRaw;
+      state.cuentasSheets = snap.cuentasSheets;
+      state.saldosPorHoja = snap.saldosPorHoja;
+      aplicarAltasBajas([snap]);
+      setCargaEstado(`✓ ${provincia} — datos ya cargados (no se volvió a leer Google Sheets). Usá “Actualizar” para traer datos frescos.`, 'ok');
+      if (state.cuentasSheets.some(x => x.checked) && state.provinciaActual === provincia) { cargaPct(40, 'Analizando las cuentas…', 95); await new Promise(r => setTimeout(r, 60)); await runAnalysis(); }
+    } catch (err) {
+      setCargaEstado(`⚠ No se pudo mostrar ${provincia}: ${err.message}`, 'error');
+    } finally {
+      cargaOcultar();
+      $('btn-actualizar').disabled = !state.provinciaActual;
+      updateAnalizarState();
+    }
+  }
 
 
   // ---------- BAJAR JSON: clientes (pestaña "CL + DNI + GRUPO" de Condiciones) ----------
