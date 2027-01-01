@@ -794,7 +794,7 @@
 </div>
 
 <div class="topbar">
-  <span class="version-badge">V120</span>
+  <span class="version-badge">V121</span>
   <div class="topbar-inner">
     <div class="brand-mark">
       <div class="glyph">CC</div>
@@ -1868,12 +1868,12 @@
     if (!vals || !vals.length) return [];
     const hdr = vals[0].map(h => String(h || '').trim().toUpperCase());
     const ix = (re, def) => { const i = hdr.findIndex(h => re.test(h)); return i < 0 ? def : i; };
-    const iGru = ix(/^COD.*GRUPO/, 0), iCod = ix(/^COD.*CLIENTE/, 2), iCli = ix(/^CLIENTE/, 3), iEmp = ix(/GRUPO\s+EMPRESARIO/, 4);
+    const iCod = ix(/^COD.*CLIENTE/, 2), iCli = ix(/^CLIENTE/, 3), iEmp = ix(/GRUPO\s+EMPRESARIO/, 4); // las columnas A (COD GRUPO) y B (ALTAS ON LINE) no se leen
     const txt = (v) => String(v == null ? '' : v).trim();
     // GRUPO EMPRESARIO viene como "23292 - 27-K-EGR-CBW-13/8-COLEGIO": el número del principio es el código del grupo empresario
     return vals.slice(1).map(r => {
       const raw = txt(r[iEmp]), mc = raw.match(/^\s*(\d{3,})\s*[-–—:]*\s*(?=\d{2}\s*-)/);
-      return { codGru: txt(r[iGru]), cod: txt(r[iCod]), nombre: txt(r[iCli]), grupoEmp: mc ? raw.slice(mc[0].length) : raw, codGE: mc ? mc[1] : '' };
+      return { cod: txt(r[iCod]), nombre: txt(r[iCli]), grupoEmp: mc ? raw.slice(mc[0].length) : raw, codGE: mc ? mc[1] : '' };
     }).filter(x => x.cod);
   }
   // Pestaña BAJAS de "{Provincia} - cuentas a analizar": COD GRUPO | NO VIAJA | COD CLIENTE | CLIENTE
@@ -2380,7 +2380,7 @@
     const ab = [];
     const vistoA = new Set();
     altasValidas().forEach(f => { vistoA.add(f.a); ab.push({ tipo: 'alta', f, h: gsNorm([f.a.cod, f.a.nombre, f.cole, f.prov, f.dest, f.anio, f.a.grupoEmp, f.codGE].join(' ')) }); });
-    (state.altasOnline || []).forEach(a => { if (String(a.codGru).trim() === '999999' && !vistoA.has(a)) ab.push({ tipo: 'alta', f: { a, anio: '—', prov: '—', dest: '—', cole: a.grupoEmp || '—' }, h: gsNorm([a.cod, a.nombre, a.grupoEmp].join(' ')) }); });
+    (state.altasOnline || []).forEach(a => { if (!vistoA.has(a)) ab.push({ tipo: 'alta', f: { a, anio: '—', prov: '—', dest: '—', cole: a.grupoEmp || '—' }, h: gsNorm([a.cod, a.nombre, a.grupoEmp].join(' ')) }); });
     bajasValidas().forEach(f => ab.push({ tipo: 'baja', f, h: gsNorm([f.b.cod, f.b.nombre, f.b.codGru, f.prov, f.dest, f.anio].join(' ')) }));
     const abRes = ab.filter(x => toks.every(t => x.h.includes(t)));
     abRes.forEach(x => { x.p = String(x.tipo === 'alta' ? x.f.a.cod : x.f.b.cod).trim() === unido ? 0 : 1; });
@@ -2453,11 +2453,10 @@
 
   // Sección ALTAS ON LINE: clientes nuevos o reactivados que esperan el pago de la seña (grupo 999999)
   const PROV_LETRA = { T: 'Tucumán', K: 'Catamarca', J: 'Jujuy', S: 'Salta' };
-  // Una alta es válida si está en el grupo 999999 y su grupo empresario de referencia tiene el formato correcto (AA-P-EGR-XXX-...)
+  // Una alta es válida si su grupo empresario de referencia tiene el formato correcto (AA-P-EGR-XXX-...)
   function altasValidas() {
     const out = []; altasValidas.omitidas = [];
     (state.altasOnline || []).forEach(a => {
-      if (String(a.codGru).trim() !== '999999') return;
       const emp = String(a.grupoEmp || '');
       const m = emp.toUpperCase().match(/^\s*(\d{2})\s*-\s*([A-Z])\s*-\s*EGR\s*-\s*[A-Z]{2,5}/);
       if (!m || !PROV_LETRA[m[2]]) { altasValidas.omitidas.push(a); return; }
@@ -2472,8 +2471,8 @@
     ov.innerHTML = `<div class="grp-page" role="dialog" aria-modal="true">
       <button class="grp-back" type="button">← Volver</button>
       <div class="grp-title"><div class="grp-title-row"><h2>${esc(titulo)}</h2></div><div class="grp-sub">${esc(sub)}</div></div>
-      <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Provincia</th><th>Colegio</th><th>Código grupo</th><th>Destino</th><th class="num">Año</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>
-      <tbody>${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.prov)}</td><td>${esc(f.cole)}</td><td>${esc(f.codGE || '—')}</td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td></tr>`).join('')}</tbody></table></div>
+      <div class="grp-scroll"><table class="grp-tabla"><thead><tr><th class="num">N°</th><th>Provincia</th><th>Código grupo</th><th>Colegio</th><th>Destino</th><th class="num">Año</th><th>Código cliente</th><th>Nombre</th><th>Estado</th></tr></thead>
+      <tbody>${filas.map((f, i) => `<tr><td class="num">${i + 1}</td><td>${esc(f.prov)}</td><td>${esc(f.codGE || '—')}</td><td>${esc(f.cole)}</td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td></tr>`).join('')}</tbody></table></div>
     </div>`;
     document.body.appendChild(ov);
     const prevOverflow = document.body.style.overflow;
@@ -2494,7 +2493,7 @@
       nt.style.cssText = 'background:#FFF8E6;border-color:#E8D08A;color:#7A5B00;text-align:left;margin-bottom:10px;'; pn.appendChild(nt);
     }
     if (!filas.length) { pn.appendChild(el('div', 'empty-note', 'No hay clientes en ALTAS ON LINE por ahora.')); return; }
-    pn.appendChild(el('div', 'empty-note', 'Clientes nuevos o reactivados con contrato firmado. Quedan en el grupo 999999 hasta que paguen la seña y se pasen a su grupo empresario. Hacé clic en una provincia o en un colegio para ver su detalle.'));
+    pn.appendChild(el('div', 'empty-note', 'Clientes nuevos o reactivados con contrato firmado. Esperan el pago de la seña para pasar a su grupo empresario. Hacé clic en una provincia o en un colegio para ver su detalle.'));
     // Resumen: todas las combinaciones provincia x año x destino (aunque estén en cero)
     const destinos = ['Camboriú', 'Cancún', 'Villa Carlos Paz', 'Bariloche'];
     filas.forEach(f => { if (!destinos.includes(f.dest)) destinos.push(f.dest); });
@@ -2514,16 +2513,16 @@
     resWrap.appendChild(rt); pn.appendChild(resWrap);
     rt.querySelectorAll('a[data-prov]').forEach(a => a.addEventListener('click', () => {
       const pv = a.getAttribute('data-prov');
-      abrirDetalleAltas(`ALTAS ON LINE — ${pv}`, `${cnt(f => f.prov === pv)} cliente(s) en el grupo 999999 esperando pago para activar`, filas.filter(f => f.prov === pv));
+      abrirDetalleAltas(`ALTAS ON LINE — ${pv}`, `${cnt(f => f.prov === pv)} cliente(s) esperando pago para activar`, filas.filter(f => f.prov === pv));
     }));
 
     const wrap = el('div', 'table-scroll');
     const t = document.createElement('table'); t.className = 'ledger';
-    t.innerHTML = '<thead><tr><th>Provincia</th><th>Grupo</th><th>Colegio</th><th>Código grupo</th><th>Destino</th><th class="num">Año</th><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead>';
+    t.innerHTML = '<thead><tr><th>Provincia</th><th>Código grupo</th><th>Colegio</th><th>Destino</th><th class="num">Año</th><th>Código cliente</th><th>Nombre</th><th>Estado</th></tr></thead>';
     const tb = document.createElement('tbody');
     filas.forEach((f, i) => {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${esc(f.prov)}</td><td>999999</td><td><a class="cli-link" data-i="${i}">${esc(f.cole)}</a></td><td>${esc(f.codGE || '—')}</td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td>`;
+      tr.innerHTML = `<td>${esc(f.prov)}</td><td>${esc(f.codGE || '—')}</td><td><a class="cli-link" data-i="${i}">${esc(f.cole)}</a></td><td>${esc(f.dest)}</td><td class="num">${f.anio}</td><td>${esc(f.a.cod)}</td><td>${esc(f.a.nombre)}</td><td>Esperando pago para activar</td>`;
       tb.appendChild(tr);
     });
     t.appendChild(tb); wrap.appendChild(t); pn.appendChild(wrap);
@@ -3052,7 +3051,7 @@
       const vals = { colegio: titulo1(f.cole, true), destino: f.dest, contrato: e ? e.r.codGru : '', cl: f.a.cod, pasajero: titulo1(f.a.nombre, false) };
       const cab = `<div class="grp-title"><div class="grp-title-row"><h2>${esc(f.a.nombre)}</h2></div>
         <div class="grp-sub">Cliente ${esc(f.a.cod)} · Alta on line · Grupo de referencia: ${esc(f.a.grupoEmp)}</div></div>
-        <div class="msg-warn">⚠ Este cliente se encuentra en ALTAS ON LINE (grupo 999999, esperando el pago de la seña). Verificá que el mensaje a enviar sea el correcto.</div>
+        <div class="msg-warn">⚠ Este cliente se encuentra en ALTAS ON LINE (esperando el pago de la seña). Verificá que el mensaje a enviar sea el correcto.</div>
         <div class="det-chips"><span class="det-chip"><b>Provincia:</b> ${esc(f.prov)}</span><span class="det-chip"><b>Colegio:</b> ${esc(f.cole)}</span><span class="det-chip"><b>Destino:</b> ${esc(f.dest)}</span></div>
         ${e ? infoGrupoHtml(e.r, e.data, e.tab, esc) : ''}`;
       armarVista(cab, [['PASAJERO', 'Pasajero'], ['GRUPO', 'Colegio']], vals);
